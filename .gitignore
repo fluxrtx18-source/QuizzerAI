@@ -17,5 +17,9 @@ Packages/
 Package.pins
 Package.resolved
 
+# Secrets — the entire Config/ directory is gitignored; use Config/Secrets.xcconfig.example
+# as a template. Add per-file exceptions below if any Config/ file should be tracked.
+Config/
+
 # Claude Code local settings
 .claude/
