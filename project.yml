@@ -1,9 +1,10 @@
 name: QuizzerAI
+
 options:
   bundleIdPrefix: com.quizzerai
   deploymentTarget:
     iOS: "26.0"
-  xcodeVersion: "16.2"
+  xcodeVersion: "26.0"
   generateEmptyDirectories: true
   defaultConfig: Debug
 
@@ -11,7 +12,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
-    TARGETED_DEVICE_FAMILY: "1"       # iPhone only
+    TARGETED_DEVICE_FAMILY: "1,2"     # iPhone + iPad (Universal)
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     PRODUCT_BUNDLE_IDENTIFIER: com.quizzerai
@@ -19,13 +20,15 @@ settings:
     ENABLE_PREVIEWS: YES
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     INFOPLIST_FILE: QuizzerAI/Resources/Info.plist
-    DEVELOPMENT_TEAM: "RS8JSBN29A"              # ← REQUIRED: set your 10-character Apple Developer Team ID
-                                       # Find it at developer.apple.com → Membership, or in
-                                       # Xcode → Signing & Capabilities → Team dropdown
+    DEVELOPMENT_TEAM: "RS8JSBN29A"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
 
 configs:
   Debug: debug
   Release: release
+
+# Pure StoreKit 2 — no third-party SDKs, no secrets.
 
 targets:
   QuizzerAI:
@@ -38,23 +41,31 @@ targets:
         excludes:
           - "**/.DS_Store"
 
-    resources:
-      - path: QuizzerAI/Resources/Assets.xcassets
-      - path: QuizzerAI/Resources/Info.plist
-
     info:
       path: QuizzerAI/Resources/Info.plist
       properties:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: "QuizzerAI uses your camera to scan textbook pages and handwritten notes into flashcards."
-        NSPhotoLibraryUsageDescription: "QuizzerAI accesses your photo library to import images as flashcards."
+        NSPhotoLibraryUsageDescription: "Choose photos from your library to scan as flashcards using QuizzerAI's AI extraction."
         BGTaskSchedulerPermittedIdentifiers:
           - com.quizzerai.process-flashcards
         UIBackgroundModes:
           - processing
         UILaunchScreen: {}
+        CFBundleLocalizations:
+          - en
+          - tr
+          - es
+          - de
+          - fr
+          - pt
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
 
     settings:
       base:
@@ -62,9 +73,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.quizzerai
         SWIFT_VERSION: "6.0"
         IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
 
     dependencies:
-      # All Apple first-party — no SPM packages needed
       - framework: VisionKit.framework
         embed: false
       - framework: FoundationModels.framework
@@ -94,3 +105,17 @@ targets:
 
     dependencies:
       - target: QuizzerAI
+
+schemes:
+  QuizzerAI:
+    build:
+      targets:
+        QuizzerAI: all
+        QuizzerAITests: [test]
+    run:
+      config: Debug
+      storeKitConfiguration: QuizzerAITests/StoreKitConfig.storekit
+    test:
+      config: Debug
+      targets:
+        - QuizzerAITests

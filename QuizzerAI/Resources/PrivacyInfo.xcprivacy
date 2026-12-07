@@ -8,9 +8,25 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 
-	<!-- No data collected for tracking or third-party advertising -->
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<!-- StoreKit 2 reads purchase history to determine the user's current
+		     Pro entitlement (App Functionality), plan type, and expiration date.
+		     This data is never shared with third parties or used for advertising.
+		     Reason: CA92.1 — feature that is directly used by the user (entitlement gating). -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePurchaseHistory</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
 
 	<!-- Required API declarations -->
 	<key>NSPrivacyAccessedAPITypes</key>
@@ -31,6 +47,17 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+			</array>
+		</dict>
+		<!-- Disk space: SwiftData's ModelContainer calls statfs() before each SQLite
+		     WAL write to check available disk space and avoid write errors. Reason
+		     E174.1 = "check disk space to avoid errors from a write operation". -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>E174.1</string>
 			</array>
 		</dict>
 	</array>

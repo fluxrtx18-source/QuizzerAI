@@ -14,6 +14,15 @@
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>tr</string>
+		<string>es</string>
+		<string>de</string>
+		<string>fr</string>
+		<string>pt</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
@@ -27,7 +36,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>QuizzerAI uses your camera to scan textbook pages and handwritten notes into flashcards.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>QuizzerAI accesses your photo library to import images as flashcards.</string>
+	<string>Choose photos from your library to scan as flashcards using QuizzerAI's AI extraction.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>
@@ -37,6 +46,13 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 </dict>
 </plist>

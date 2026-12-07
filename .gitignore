@@ -21,5 +21,8 @@ Package.resolved
 # as a template. Add per-file exceptions below if any Config/ file should be tracked.
 Config/
 
-# Claude Code local settings
+# Claude Code & local tool caches
 .claude/
+.tldr/
+.tldrignore
+qa-screenshots/
