@@ -14,11 +14,32 @@ struct RootView: View {
     @State private var showWinBackOffer = false
 
     private var preferredColorScheme: ColorScheme? {
-        AppearanceMode(rawValue: appearanceModeRaw)?.colorScheme
+        #if DEBUG
+        if let forced = ScreenshotScreen.requestedColorScheme {
+            return forced
+        }
+        #endif
+        return AppearanceMode(rawValue: appearanceModeRaw)?.colorScheme
     }
 
     var body: some View {
         ZStack {
+            #if DEBUG
+            if let screenshotScreen = ScreenshotScreen.current {
+                ScreenshotShowcaseView(screen: screenshotScreen)
+                    .onAppear {
+                        if let theme = ScreenshotScreen.requestedTheme {
+                            accentThemeRaw = theme
+                        }
+                    }
+            } else if !onboardingComplete {
+                OnboardingContainerView()
+                    .transition(.opacity)
+            } else {
+                MainTabView()
+                    .transition(.opacity)
+            }
+            #else
             if !onboardingComplete {
                 OnboardingContainerView()
                     .transition(.opacity)
@@ -26,6 +47,7 @@ struct RootView: View {
                 MainTabView()
                     .transition(.opacity)
             }
+            #endif
         }
         .animation(.easeInOut(duration: 0.35), value: onboardingComplete)
         .tint(AppColor.brand)

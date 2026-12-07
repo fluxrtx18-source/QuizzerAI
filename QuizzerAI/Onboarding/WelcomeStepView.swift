@@ -105,6 +105,6 @@ struct WelcomeStepView: View {
             }
             .frame(maxWidth: 520)
         }
-        .onAppear { appeared = true }
+        .task { appeared = true }
     }
 }
