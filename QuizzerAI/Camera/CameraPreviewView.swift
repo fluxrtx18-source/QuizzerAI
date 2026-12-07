@@ -1,23 +1,52 @@
 @preconcurrency import AVFoundation
+@preconcurrency import Vision
 import SwiftUI
 import os
+
+// MARK: - Detected Document Quad
+
+/// Normalized (0…1) top-left-origin quadrilateral representing a detected page
+/// in the camera viewfinder's coordinate space.
+struct DocumentQuad: Equatable, Sendable {
+    let topLeft: CGPoint
+    let topRight: CGPoint
+    let bottomRight: CGPoint
+    let bottomLeft: CGPoint
+
+    /// Converts normalized points into a SwiftUI `Path` sized to `size`.
+    func path(in size: CGSize) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: topLeft.x * size.width, y: topLeft.y * size.height))
+            p.addLine(to: CGPoint(x: topRight.x * size.width, y: topRight.y * size.height))
+            p.addLine(to: CGPoint(x: bottomRight.x * size.width, y: bottomRight.y * size.height))
+            p.addLine(to: CGPoint(x: bottomLeft.x * size.width, y: bottomLeft.y * size.height))
+            p.closeSubpath()
+        }
+    }
+}
 
 // MARK: - SwiftUI wrapper
 
 struct CameraPreviewView: UIViewRepresentable {
     @Binding var torchOn: Bool
     /// When `false`, the capture session is paused (no frames, no battery drain).
-    /// Toggle this from `onAppear`/`onDisappear` to manage the camera lifecycle
-    /// when the parent view enters or leaves the screen (e.g. tab switches).
     var isActive: Bool = true
+    /// Called on the main actor whenever camera authorization status resolves or changes.
+    var onAuthorizationChanged: (@MainActor (AVAuthorizationStatus) -> Void)? = nil
+    /// Called on the main actor (~6–8 Hz) with the live detected document quad, or `nil` when none.
+    var onDocumentDetected: (@MainActor (DocumentQuad?) -> Void)? = nil
 
     func makeUIView(context: Context) -> CameraLiveView {
         let view = CameraLiveView()
+        view.onAuthorizationChanged = onAuthorizationChanged
+        view.onDocumentDetected = onDocumentDetected
         if isActive { view.start() }
         return view
     }
 
     func updateUIView(_ uiView: CameraLiveView, context: Context) {
+        uiView.onAuthorizationChanged = onAuthorizationChanged
+        uiView.onDocumentDetected = onDocumentDetected
         uiView.setTorch(on: torchOn)
         if isActive {
             uiView.resume()
@@ -29,43 +58,37 @@ struct CameraPreviewView: UIViewRepresentable {
 
 // MARK: - Session manager (nonisolated, Sendable)
 
-/// Owns AVCaptureSession and all camera configuration.
-/// Lives entirely off the main actor so it can be captured in @Sendable closures
-/// and accessed from nonisolated deinit.
-/// @unchecked Sendable: all mutations happen on the background serial queue we
-/// create in CameraLiveView.start().
-private final class CameraSession: @unchecked Sendable {
+/// Owns AVCaptureSession, video data output, and throttled Vision rectangle detection.
+/// Lives entirely off the main actor; mutations are serialized on `queue`, and
+/// frame analysis runs on `visionQueue`.
+private final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
-    /// Serial queue that serialises every AVCaptureSession mutation —
-    /// prevents startRunning from racing with beginConfiguration/commitConfiguration.
     let queue = DispatchQueue(label: "com.quizzerai.camera-session", qos: .userInitiated)
+    private let visionQueue = DispatchQueue(label: "com.quizzerai.camera-vision", qos: .utility)
     private var activeDevice: AVCaptureDevice?
     private var isConfigured = false
-    /// Set to `true` when the caller wants the session active. The interruption
-    /// observer checks this before auto-resuming.
     private(set) var wantsRunning = false
+
+    /// Throttles Vision requests to ~7 Hz so viewfinder battery/thermal cost stays minimal.
+    private var lastAnalysisTime: CFTimeInterval = 0
+    private let minAnalysisInterval: CFTimeInterval = 0.14
+    private var consecutiveMisses = 0
+
+    /// Delivers normalized Vision-space (bottom-left origin) quad corners off-main.
+    /// `CameraLiveView` converts them through `previewLayer` on the main thread.
+    var onRawQuadDetected: (@Sendable (DocumentQuad?) -> Void)?
 
     func configure() {
         dispatchPrecondition(condition: .onQueue(queue))
         session.beginConfiguration()
-        // `.high` (1920×1080) instead of `.photo` (12 MP full sensor):
-        // This session is a viewfinder only — no AVCapturePhotoOutput is ever
-        // attached, so `.photo` provides zero quality benefit while forcing the
-        // ISP to process full-sensor frames, increasing CPU/GPU and battery load.
-        // Actual photo capture happens via VNDocumentCameraViewController (a
-        // separate system-managed session at its own optimal resolution).
-        // `.high` comfortably covers the screen's logical resolution on all
-        // supported devices and halves the per-frame processing cost.
         session.sessionPreset = .high
 
-        // Best back camera: virtual multi-lens devices first (OS handles lens-switching),
-        // then wide-angle as universal fallback.
         let discovery = AVCaptureDevice.DiscoverySession(
             deviceTypes: [
-                .builtInTripleCamera,       // iPhone 15 Pro / 14 Pro / 13 Pro
-                .builtInDualWideCamera,     // iPhone 12 +
-                .builtInDualCamera,         // older dual-lens iPhones
-                .builtInWideAngleCamera     // all other iPhones / iPads
+                .builtInTripleCamera,
+                .builtInDualWideCamera,
+                .builtInDualCamera,
+                .builtInWideAngleCamera
             ],
             mediaType: .video,
             position: .back
@@ -81,8 +104,6 @@ private final class CameraSession: @unchecked Sendable {
         do {
             input = try AVCaptureDeviceInput(device: camera)
         } catch {
-            // Camera in use by another process, or entitlement missing.
-            // Log instead of silently returning so this shows up in Console.app.
             let desc: String = error.localizedDescription
             AppLog.camera.warning("configure: AVCaptureDeviceInput failed — \(desc, privacy: .public)")
             session.commitConfiguration()
@@ -90,7 +111,20 @@ private final class CameraSession: @unchecked Sendable {
         }
 
         activeDevice = camera
-        session.addInput(input)
+        if session.canAddInput(input) {
+            session.addInput(input)
+        }
+
+        // Attach lightweight video output for live document edge detection.
+        let videoOutput = AVCaptureVideoDataOutput()
+        videoOutput.alwaysDiscardsLateVideoFrames = true
+        videoOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        ]
+        videoOutput.setSampleBufferDelegate(self, queue: visionQueue)
+        if session.canAddOutput(videoOutput) {
+            session.addOutput(videoOutput)
+        }
 
         // Continuous AF + AE + AWB — critical for sharp, well-exposed text
         do {
@@ -122,8 +156,6 @@ private final class CameraSession: @unchecked Sendable {
         }
         configure()
         session.startRunning()
-        // Set AFTER startRunning so a failed start doesn't permanently lock out
-        // retries via the isConfigured guard at the top of this method.
         isConfigured = true
     }
 
@@ -147,9 +179,6 @@ private final class CameraSession: @unchecked Sendable {
         session.startRunning()
     }
 
-    /// Retry resume after a short delay — used when the camera was interrupted
-    /// by another capture client (e.g. VNDocumentCameraViewController) and the
-    /// XPC connection needs a moment to reset.
     func resumeWithRetry(attempts: Int = 3, delay: TimeInterval = 0.4) {
         dispatchPrecondition(condition: .onQueue(queue))
         wantsRunning = true
@@ -157,8 +186,6 @@ private final class CameraSession: @unchecked Sendable {
         scheduleResume(attempts: attempts, delay: delay)
     }
 
-    /// Recursive retry helper. Promoted to a method so Swift 6 strict concurrency
-    /// can verify Sendable conformance without a non-Sendable local function capture.
     private func scheduleResume(attempts: Int, delay: TimeInterval) {
         dispatchPrecondition(condition: .onQueue(queue))
         guard wantsRunning, !session.isRunning else { return }
@@ -181,54 +208,103 @@ private final class CameraSession: @unchecked Sendable {
             AppLog.camera.warning("lockForConfiguration failed: \(desc, privacy: .public)")
         }
     }
+
+    // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        let now = CACurrentMediaTime()
+        guard now - lastAnalysisTime >= minAnalysisInterval else { return }
+        lastAnalysisTime = now
+
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+
+        let request = VNDetectRectanglesRequest()
+        request.maximumObservations = 1
+        request.minimumConfidence = 0.65
+        request.minimumSize = 0.25
+        request.minimumAspectRatio = 0.4
+        request.maximumAspectRatio = 1.0
+        request.quadratureTolerance = 25
+
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .right, options: [:])
+        do {
+            try handler.perform([request])
+            if let rect = request.results?.first {
+                consecutiveMisses = 0
+                // Vision returns normalized bottom-left origin points (already oriented for portrait).
+                // Flip Y to standard top-left normalized space for SwiftUI.
+                let quad = DocumentQuad(
+                    topLeft: CGPoint(x: rect.topLeft.x, y: 1 - rect.topLeft.y),
+                    topRight: CGPoint(x: rect.topRight.x, y: 1 - rect.topRight.y),
+                    bottomRight: CGPoint(x: rect.bottomRight.x, y: 1 - rect.bottomRight.y),
+                    bottomLeft: CGPoint(x: rect.bottomLeft.x, y: 1 - rect.bottomLeft.y)
+                )
+                onRawQuadDetected?(quad)
+            } else {
+                // Hold the last quad briefly (3 frames ≈ 0.4 s) to prevent flicker.
+                consecutiveMisses += 1
+                if consecutiveMisses >= 3 {
+                    onRawQuadDetected?(nil)
+                }
+            }
+        } catch {
+            // Non-fatal: skip frame silently.
+        }
+    }
 }
 
 // MARK: - UIView backed by AVCaptureVideoPreviewLayer
 
-/// Override `layerClass` so the view's own CALayer is the preview layer —
-/// no sublayer management, no frame-sync work.
 final class CameraLiveView: UIView {
 
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
 
     private var previewLayer: AVCaptureVideoPreviewLayer {
-        layer as! AVCaptureVideoPreviewLayer    // safe: layerClass guarantees this
+        layer as! AVCaptureVideoPreviewLayer
     }
 
-    // CameraSession is @unchecked Sendable — safe to capture in closures and deinit
     private let cameraSession = CameraSession()
-
-    /// Retains the opaque observer tokens returned by the block-based
-    /// `NotificationCenter.addObserver(forName:queue:using:)` API.
-    ///
-    /// The block-based API does NOT register `self` as an observer — it returns an
-    /// opaque `NSObjectProtocol` token that must be stored and passed back to
-    /// `removeObserver(_:)` on cleanup. `removeObserver(self)` in deinit has no
-    /// effect for block-based observers and silently leaks the notification blocks.
     private var interruptionObservers: [NSObjectProtocol] = []
+    private var lastTorchState: Bool = false
+
+    var onAuthorizationChanged: (@MainActor (AVAuthorizationStatus) -> Void)?
+    var onDocumentDetected: (@MainActor (DocumentQuad?) -> Void)?
 
     func start() {
+        backgroundColor = .black
         previewLayer.videoGravity = .resizeAspectFill
 
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        cameraSession.onRawQuadDetected = { [weak self] quad in
+            Task { @MainActor [weak self] in
+                self?.onDocumentDetected?(quad)
+            }
+        }
+
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        switch status {
         case .authorized:
+            onAuthorizationChanged?(.authorized)
             activateSession()
         case .notDetermined:
+            onAuthorizationChanged?(.notDetermined)
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                // requestAccess delivers on an arbitrary thread — must touch UIKit on main.
                 DispatchQueue.main.async {
-                    if granted { self?.activateSession() }
-                    else       { self?.showPermissionDenied() }
+                    guard let self else { return }
+                    let updated: AVAuthorizationStatus = granted ? .authorized : .denied
+                    self.onAuthorizationChanged?(updated)
+                    if granted { self.activateSession() }
                 }
             }
         default:
-            showPermissionDenied()
+            onAuthorizationChanged?(status)
         }
     }
 
     private func activateSession() {
-        // Attach session on main thread before startRunning so the preview layer
-        // begins rendering as soon as the first frame arrives.
         previewLayer.session = cameraSession.session
         registerInterruptionObservers()
         let cs = cameraSession
@@ -239,10 +315,6 @@ final class CameraLiveView: UIView {
 
     // MARK: - Interruption observers
 
-    /// Watches for the camera being taken over by another client (e.g.
-    /// VNDocumentCameraViewController) and auto-resumes when it's released.
-    ///
-    /// Tokens are stored in `interruptionObservers` and removed in `deinit`.
     private func registerInterruptionObservers() {
         let session = cameraSession.session
 
@@ -264,24 +336,12 @@ final class CameraLiveView: UIView {
         ) { [weak self] _ in
             AppLog.camera.info("Camera interruption ended — resuming")
             guard let self else { return }
-            // `queue: .main` in addObserver guarantees this closure runs on the
-            // main thread. NotificationCenter observer closures are @Sendable in
-            // Swift 6, so the compiler cannot statically verify main-actor isolation.
-            // MainActor.assumeIsolated bridges the @Sendable closure into Swift's
-            // MainActor isolation context — it asserts (at runtime) that the calling
-            // thread is the main actor's executor, satisfying the static isolation
-            // check without a Task hop. This replaces the previous direct access that
-            // produced "Main actor-isolated property cannot be referenced from a
-            // Sendable closure" in Xcode 26 / Swift 6.3.
             MainActor.assumeIsolated {
                 let torchState = self.lastTorchState
                 let cs = self.cameraSession
                 cs.queue.async {
                     guard cs.wantsRunning else { return }
                     cs.resumeWithRetry()
-                    // Restore torch after resume — the interrupting capture client (e.g.
-                    // VNDocumentCameraViewController) takes exclusive torch control and
-                    // always leaves it off on release, regardless of the prior state.
                     cs.setTorch(on: torchState)
                 }
             }
@@ -290,25 +350,8 @@ final class CameraLiveView: UIView {
         interruptionObservers = [t1, t2]
     }
 
-    private func showPermissionDenied() {
-        backgroundColor = .black
-        let label = UILabel()
-        label.text = "Camera access is required to scan pages.\n\nGo to Settings → QuizzerAI → Camera."
-        label.numberOfLines = 0
-        label.textAlignment = .center
-        label.font = .systemFont(ofSize: 15, weight: .medium)
-        label.textColor = UIColor(white: 0.8, alpha: 1)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
-        NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 32),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -32)
-        ])
-    }
-
     func pause() {
+        onDocumentDetected?(nil)
         let cs = cameraSession
         cs.queue.async {
             cs.pauseRunning()
@@ -316,36 +359,21 @@ final class CameraLiveView: UIView {
     }
 
     func resume() {
-        // Re-check authorization before resuming — the user may have revoked camera
-        // access in Settings while the app was backgrounded. `authorizationStatus` is
-        // thread-safe; checking it here (main thread) avoids the session silently
-        // failing to start with no user-visible feedback.
-        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
-            // showPermissionDenied modifies UIKit views — must run on main thread.
-            // resume() is called from updateUIView (main thread), but guard against
-            // future call sites by dispatching explicitly.
-            DispatchQueue.main.async { [weak self] in self?.showPermissionDenied() }
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        guard status == .authorized else {
+            DispatchQueue.main.async { [weak self] in
+                self?.onAuthorizationChanged?(status)
+            }
             return
         }
         let cs = cameraSession
         cs.queue.async {
-            // Simple resume for tab-switch: the session was only paused, not
-            // interrupted by another client. resumeWithRetry() (3 × 0.4 s retries)
-            // is reserved for the interruptionEndedNotification handler where the
-            // OS may not have fully released the camera device yet.
             cs.resumeRunning()
         }
     }
 
-    /// Last torch state requested by the parent via `CameraPreviewView.updateUIView`.
-    /// Persisted on the main thread so the interruption-ended handler can restore it
-    /// after the OS releases the camera back from VNDocumentCameraViewController (or
-    /// any other exclusive capture client). Without this, the torch stays off even
-    /// if the user had it on before the scanner sheet was presented.
-    private var lastTorchState: Bool = false
-
     func setTorch(on: Bool) {
-        lastTorchState = on      // main thread — safe; read again on .main observer
+        lastTorchState = on
         let cs = cameraSession
         cs.queue.async {
             cs.setTorch(on: on)
@@ -353,12 +381,7 @@ final class CameraLiveView: UIView {
     }
 
     deinit {
-        // Remove block-based observer tokens (NOT removeObserver(self) — self was
-        // never registered; the block API returns opaque tokens that must be passed
-        // back to removeObserver(_:) explicitly or the blocks are never unregistered).
         interruptionObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        // deinit is nonisolated in Swift 6 — only Sendable captures are allowed.
-        // CameraSession is @unchecked Sendable, so this is safe.
         let cs = cameraSession
         cs.queue.async {
             cs.stopRunning()

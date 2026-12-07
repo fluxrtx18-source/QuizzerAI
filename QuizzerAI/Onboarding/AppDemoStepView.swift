@@ -1,23 +1,30 @@
 import SwiftUI
 
-/// Screen 9 — interactive app demo.
-/// The user studies 3 sample flashcards (tap to flip) to experience the core mechanic
-/// before hitting the paywall. This is the "aha moment" — they DO something, not just watch.
+/// Interactive "Aha! Moment" onboarding step (before Paywall).
+/// Phase 1: User taps "Scan Sample Page" on a miniature textbook note inside Nori's viewfinder.
+/// Phase 2: Nori sweeps a live scan beam across the page and extracts 3 flashcards in ~1.1 s.
+/// Phase 3: User flips through those 3 cards (tap to reveal, Again / Got it) before moving on.
 struct AppDemoStepView: View {
     var onContinue: () -> Void
 
+    private enum DemoPhase: Equatable {
+        case samplePage
+        case scanning
+        case studying
+        case completed
+    }
+
     private let cards = DemoFlashcards.cards
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: DemoPhase = .samplePage
+    @State private var scanBeamProgress: CGFloat = 0
     @State private var currentIndex = 0
     @State private var isFlipped = false
     @State private var appeared = false
-    @State private var completed = false
-
-    // Track which cards the user has flipped (seen the answer)
     @State private var seenAnswers: Set<Int> = []
-    /// Stored so a rapid second "Got it" tap cancels the in-flight 150 ms delay
-    /// instead of creating a second Task that double-advances the card index.
     @State private var advanceTask: Task<Void, Never>?
+    @State private var scanTask: Task<Void, Never>?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -28,83 +35,253 @@ struct AppDemoStepView: View {
 
                 // ── Header ─────────────────────────────────────────
                 VStack(spacing: 8) {
-                    Text(completed ? "Nice work! 🎉" : "Try a quick study session")
+                    Text(headerTitle)
                         .font(.system(size: 24, weight: .black))
                         .foregroundStyle(AppColor.textPrimary)
                         .multilineTextAlignment(.center)
 
-                    Text(completed
-                         ? "You just studied \(cards.count) cards in seconds."
-                         : "Tap the card to see the answer")
+                    Text(headerSubtitle)
                         .font(.system(size: 15))
                         .foregroundStyle(AppColor.textMuted)
                         .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
                 }
                 .opacity(appeared ? 1 : 0)
                 .offset(y: appeared ? 0 : 12)
                 .animation(.easeOut(duration: 0.35).delay(0.05), value: appeared)
 
-                Spacer().frame(height: 28)
-
-                // ── Progress dots ──────────────────────────────────
-                HStack(spacing: 8) {
-                    ForEach(cards.indices, id: \.self) { i in
-                        Circle()
-                            .fill(cardDotColor(for: i))
-                            .frame(width: 8, height: 8)
-                            // Single combined key instead of two stacked .animation modifiers.
-                            // Stacking produces two separate transaction objects; when both
-                            // currentIndex and seenAnswers change in the same runloop tick
-                            // (rapid "Got it" taps), the two springs conflict and produce a
-                            // jittery fill colour transition. One modifier = one transaction.
-                            .animation(.spring(response: 0.3), value: DotAnimationKey(index: currentIndex, seenAnswers: seenAnswers))
-                    }
-                }
-                // Decorative indicator — the current-card position is already conveyed
-                // by the card's accessibilityLabel. Hiding prevents VoiceOver from
-                // announcing each dot as an unlabelled image element.
-                .accessibilityHidden(true)
-                .opacity(appeared ? 1 : 0)
-                .animation(.easeOut(duration: 0.3).delay(0.1), value: appeared)
-
                 Spacer().frame(height: 24)
 
-                // ── Flip card ──────────────────────────────────────
-                if !completed {
-                    flipCard
-                        .padding(.horizontal, 24)
-                        .opacity(appeared ? 1 : 0)
-                        .animation(.easeOut(duration: 0.4).delay(0.15), value: appeared)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)
-                        ))
-                } else {
-                    completionView
-                        .padding(.horizontal, 24)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity),
-                            removal: .opacity
-                        ))
+                // ── Progress dots (studying & completed) ───────────
+                if phase == .studying || phase == .completed {
+                    HStack(spacing: 8) {
+                        ForEach(cards.indices, id: \.self) { i in
+                            Circle()
+                                .fill(cardDotColor(for: i))
+                                .frame(width: 8, height: 8)
+                                .animation(
+                                    .spring(response: 0.3),
+                                    value: DotAnimationKey(index: currentIndex, seenAnswers: seenAnswers)
+                                )
+                        }
+                    }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+
+                    Spacer().frame(height: 22)
                 }
+
+                // ── Stage content ──────────────────────────────────
+                Group {
+                    switch phase {
+                    case .samplePage, .scanning:
+                        samplePagePreview
+                            .padding(.horizontal, 24)
+                            .transition(.asymmetric(
+                                insertion: .opacity,
+                                removal: .scale(scale: 0.94).combined(with: .opacity)
+                            ))
+                    case .studying:
+                        flipCard
+                            .padding(.horizontal, 24)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .trailing).combined(with: .opacity),
+                                removal: .move(edge: .leading).combined(with: .opacity)
+                            ))
+                    case .completed:
+                        completionView
+                            .padding(.horizontal, 24)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .trailing).combined(with: .opacity),
+                                removal: .opacity
+                            ))
+                    }
+                }
+                .opacity(appeared ? 1 : 0)
+                .animation(.easeOut(duration: 0.4).delay(0.12), value: appeared)
 
                 Spacer()
             }
 
             // ── Bottom controls ────────────────────────────────────
-            if !completed {
+            switch phase {
+            case .samplePage:
+                scanSampleCTA
+                    .padding(.bottom, 32)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .scanning:
+                scanningStatusPill
+                    .padding(.bottom, 56)
+                    .transition(.opacity)
+            case .studying:
                 bottomControls
                     .padding(.bottom, 40)
-                    .opacity(appeared ? 1 : 0)
-                    .animation(.easeOut(duration: 0.35).delay(0.3), value: appeared)
-            } else {
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .completed:
                 continueCTA
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 32)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.38), value: completed)
+        .animation(.easeInOut(duration: 0.36), value: phase)
         .onAppear { appeared = true }
+        .onDisappear {
+            advanceTask?.cancel()
+            scanTask?.cancel()
+        }
+    }
+
+    // MARK: - Dynamic Copy
+
+    private var headerTitle: LocalizedStringKey {
+        switch phase {
+        case .samplePage: "See Nori in action"
+        case .scanning:   "Scanning sample page…"
+        case .studying:   "3 cards ready — tap to flip"
+        case .completed:  "Nice work! 🎉"
+        }
+    }
+
+    private var headerSubtitle: LocalizedStringKey {
+        switch phase {
+        case .samplePage: "Tap below to turn this sample page into 3 flashcards offline."
+        case .scanning:   "On-device AI is extracting key concepts."
+        case .studying:   "Tap the card to see the answer"
+        case .completed:  "You just scanned a page and studied 3 cards in seconds."
+        }
+    }
+
+    // MARK: - Phase 1 & 2: Sample Note + Live Scan Beam
+
+    private var samplePagePreview: some View {
+        ZStack {
+            // Miniature textbook note card
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("CHAPTER 4 · STUDY NOTES", systemImage: "doc.text.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(AppColor.brand)
+                    Spacer()
+                    Text("1 page → 3 cards")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(AppColor.textMuted)
+                }
+
+                Divider().opacity(0.4)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    noteLine(badge: "1", text: "Mitochondria generate ATP via oxidative phosphorylation.")
+                    noteLine(badge: "2", text: "Active recall boosts long-term retention over re-reading.")
+                    noteLine(badge: "3", text: "Spaced repetition schedules reviews right before forgetting.")
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity)
+            .frame(height: 280)
+            .liquidGlassCard(cornerRadius: 24)
+            .overlay(
+                ViewfinderCorners()
+                    .stroke(
+                        AppColor.brand.opacity(phase == .scanning ? 0.95 : 0.45),
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+                    )
+                    .padding(10)
+            )
+
+            // Animated laser scan beam during .scanning
+            if phase == .scanning {
+                GeometryReader { geo in
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    AppColor.brand.opacity(0),
+                                    AppColor.brand.opacity(0.65),
+                                    AppColor.brand.opacity(0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(height: 44)
+                        .offset(y: scanBeamProgress * (geo.size.height - 44))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func noteLine(badge: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(badge)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(AppColor.onBrand)
+                .frame(width: 20, height: 20)
+                .background(AppColor.brand, in: Circle())
+            Text(text)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(AppColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var scanSampleCTA: some View {
+        VStack(spacing: 10) {
+            Button(action: runSampleScan) {
+                Label("Scan Sample Page", systemImage: "viewfinder")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(AppColor.onBrand)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(AppColor.brand, in: Capsule())
+            }
+            .padding(.horizontal, 24)
+
+            Text("Instant offline demo · No camera needed yet")
+                .font(.caption)
+                .foregroundStyle(AppColor.textMuted)
+        }
+    }
+
+    private var scanningStatusPill: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .tint(AppColor.brand)
+            Text("Nori is reading the page…")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColor.textPrimary)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .liquidGlassCard(cornerRadius: 24)
+    }
+
+    private func runSampleScan() {
+        phase = .scanning
+        scanBeamProgress = 0
+
+        if !reduceMotion {
+            withAnimation(.easeInOut(duration: 0.95)) {
+                scanBeamProgress = 1.0
+            }
+        }
+
+        scanTask?.cancel()
+        scanTask = Task { @MainActor in
+            let waitMs = reduceMotion ? 350 : 1_050
+            do {
+                try await Task.sleep(for: .milliseconds(waitMs))
+            } catch {
+                return
+            }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                phase = .studying
+            }
+        }
     }
 
     // MARK: - Flip Card
@@ -112,7 +289,6 @@ struct AppDemoStepView: View {
     private var flipCard: some View {
         let card = cards[currentIndex]
         return ZStack {
-            // Front — question
             CardFace(
                 subject: card.subject,
                 text: card.question,
@@ -122,7 +298,6 @@ struct AppDemoStepView: View {
             .rotation3DEffect(.degrees(isFlipped ? 180 : 0), axis: (x: 0, y: 1, z: 0))
             .opacity(isFlipped ? 0 : 1)
 
-            // Back — answer
             CardFace(
                 subject: card.subject,
                 text: card.answer,
@@ -132,20 +307,15 @@ struct AppDemoStepView: View {
             .rotation3DEffect(.degrees(isFlipped ? 0 : -180), axis: (x: 0, y: 1, z: 0))
             .opacity(isFlipped ? 1 : 0)
         }
-        // No implicit .animation modifier here — withAnimation in the tap gesture
-        // is the single driver of the flip. A redundant value-based modifier would
-        // create two concurrent spring animations and produce a jittery flip.
         .onTapGesture {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
                 isFlipped.toggle()
             }
-            if !isFlipped {
-                // Just flipped to front — mark as seen when they first flip to answer
-            } else {
+            if isFlipped {
                 seenAnswers.insert(currentIndex)
             }
         }
-        .id(currentIndex) // force view recreation on card change so flip resets
+        .id(currentIndex)
         .accessibilityLabel(isFlipped
             ? "Answer: \(card.answer)"
             : "Question: \(card.question). Tap to reveal the answer.")
@@ -156,10 +326,8 @@ struct AppDemoStepView: View {
 
     private var bottomControls: some View {
         VStack(spacing: 12) {
-            // "Got it / Next" row — only active after flipping to see answer
             if isFlipped {
                 HStack(spacing: 14) {
-                    // "Again" — flip back to question so user can re-attempt recall
                     Button {
                         withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
                             isFlipped = false
@@ -173,7 +341,6 @@ struct AppDemoStepView: View {
                             .background(Color(hex: "#FF6B6B").opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                     }
 
-                    // "Got it" — advance to next
                     Button {
                         advanceCard()
                     } label: {
@@ -209,8 +376,6 @@ struct AppDemoStepView: View {
                     .frame(height: 54)
                     .background(AppColor.brand, in: Capsule())
             }
-            // The "→" arrow character is narrated as "right arrow" by VoiceOver,
-            // which is confusing. Override with a clear intent-focused label.
             .accessibilityLabel("Continue to your first deck")
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
@@ -223,7 +388,6 @@ struct AppDemoStepView: View {
 
     private var completionView: some View {
         VStack(spacing: 24) {
-            // Mini card stack
             ZStack {
                 ForEach(cards.indices.reversed(), id: \.self) { i in
                     RoundedRectangle(cornerRadius: 20)
@@ -251,7 +415,7 @@ struct AppDemoStepView: View {
     // MARK: - Helpers
 
     private func cardDotColor(for index: Int) -> Color {
-        if index < currentIndex || (completed) {
+        if index < currentIndex || phase == .completed {
             return AppColor.brand
         } else if index == currentIndex {
             return seenAnswers.contains(index) ? AppColor.brand.opacity(0.5) : AppColor.separator
@@ -270,16 +434,47 @@ struct AppDemoStepView: View {
             do {
                 try await Task.sleep(for: .milliseconds(150))
             } catch {
-                return  // Task cancelled — don't advance
+                return
             }
             withAnimation(.easeInOut(duration: 0.38)) {
                 if next < cards.count {
                     currentIndex = next
                 } else {
-                    completed = true
+                    phase = .completed
                 }
             }
         }
+    }
+}
+
+// MARK: - Viewfinder Corner Brackets
+
+private struct ViewfinderCorners: Shape {
+    func path(in rect: CGRect) -> Path {
+        let len: CGFloat = 22
+        var p = Path()
+
+        // Top-left
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY + len))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.minX + len, y: rect.minY))
+
+        // Top-right
+        p.move(to: CGPoint(x: rect.maxX - len, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + len))
+
+        // Bottom-right
+        p.move(to: CGPoint(x: rect.maxX, y: rect.maxY - len))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - len, y: rect.maxY))
+
+        // Bottom-left
+        p.move(to: CGPoint(x: rect.minX + len, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - len))
+
+        return p
     }
 }
 
@@ -293,7 +488,6 @@ private struct CardFace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Subject tag
             HStack {
                 Text(subject.uppercased())
                     .font(.system(size: 11, weight: .bold))
@@ -309,7 +503,6 @@ private struct CardFace: View {
 
             Spacer()
 
-            // Card text
             Text(text)
                 .font(.system(size: isAnswer ? 16 : 18, weight: isAnswer ? .regular : .semibold))
                 .foregroundStyle(AppColor.textPrimary)
@@ -319,7 +512,6 @@ private struct CardFace: View {
 
             Spacer()
 
-            // Tap hint (front only)
             if !isAnswer {
                 Text("Tap to reveal")
                     .font(.system(size: 12))
@@ -345,9 +537,6 @@ private struct CardFace: View {
     }
 }
 
-/// Combined animation key for progress dots — collapses `currentIndex` and
-/// `seenAnswers` into a single `Equatable` value so one `.animation(value:)`
-/// modifier drives both state changes instead of two competing transactions.
 private struct DotAnimationKey: Equatable {
     let index: Int
     let seenAnswers: Set<Int>

@@ -22,6 +22,9 @@ struct DocumentScannerView: UIViewControllerRepresentable {
 
     // Called back with the count of pages saved (1 in replacement mode).
     var onComplete: ((Int) -> Void)?
+    /// Called with the newly inserted pending seed cards after a normal-mode scan
+    /// succeeds so callers can immediately run AI extraction and show `ScanReviewSheet`.
+    var onCardsCreated: (([Flashcard]) -> Void)? = nil
     /// Called when the free-tier limit was hit during a batch scan.
     /// The presenting view should use this to show the paywall.
     var onLimitHit: (() -> Void)?
@@ -37,6 +40,7 @@ struct DocumentScannerView: UIViewControllerRepresentable {
             dismiss: dismiss,
             store: store,
             onComplete: onComplete,
+            onCardsCreated: onCardsCreated,
             onLimitHit: onLimitHit,
             onError: onError
         )
@@ -63,6 +67,7 @@ struct DocumentScannerView: UIViewControllerRepresentable {
         private let dismiss: DismissAction
         private let store: StoreManager
         private let onComplete: ((Int) -> Void)?
+        private let onCardsCreated: (([Flashcard]) -> Void)?
         private let onLimitHit: (() -> Void)?
         private let onError: ((Error) -> Void)?
 
@@ -73,6 +78,7 @@ struct DocumentScannerView: UIViewControllerRepresentable {
             dismiss: DismissAction,
             store: StoreManager,
             onComplete: ((Int) -> Void)?,
+            onCardsCreated: (([Flashcard]) -> Void)?,
             onLimitHit: (() -> Void)?,
             onError: ((Error) -> Void)?
         ) {
@@ -82,6 +88,7 @@ struct DocumentScannerView: UIViewControllerRepresentable {
             self.dismiss = dismiss
             self.store = store
             self.onComplete = onComplete
+            self.onCardsCreated = onCardsCreated
             self.onLimitHit = onLimitHit
             self.onError = onError
         }
@@ -126,6 +133,7 @@ struct DocumentScannerView: UIViewControllerRepresentable {
                 // until AFTER `modelContext.save()` succeeds — matching the safe
                 // pattern in ScanHomeView's gallery-import path.
                 var saved = 0
+                var insertedCards: [Flashcard] = []
                 var freeCardsQueued  = 0   // shadow counter for free-tier draws
                 var bonusCardsQueued = 0   // shadow counter for bonus-scan draws
                 var hitFreeLimit = false   // true only when loop stopped due to the gate
@@ -166,6 +174,7 @@ struct DocumentScannerView: UIViewControllerRepresentable {
                         card.deck = deck
                         deck.flashcards.append(card)
                         modelContext.insert(card)
+                        insertedCards.append(card)
                         // Track which quota pool this page draws from so we call
                         // consumeFreeCard() the right number of times after save.
                         // consumeFreeCard() handles priority internally (free first, then bonus).
@@ -185,6 +194,9 @@ struct DocumentScannerView: UIViewControllerRepresentable {
                     for _ in 0 ..< freeCardsQueued  { store.consumeFreeCard() }
                     for _ in 0 ..< bonusCardsQueued { store.consumeFreeCard() }
                     onComplete?(saved)
+                    if !insertedCards.isEmpty {
+                        onCardsCreated?(insertedCards)
+                    }
                 } catch {
                     AppLog.camera.warning("DocumentScanner save failed: \(error.localizedDescription, privacy: .public)")
                     // Rollback removes the inserted-but-unsaved Flashcard objects from

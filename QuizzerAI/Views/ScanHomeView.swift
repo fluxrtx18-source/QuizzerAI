@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import SwiftData
 import PhotosUI
@@ -12,8 +13,9 @@ struct ScanHomeView: View {
     /// Single source-of-truth for sheet presentation. Replaces four separate
     /// Bool flags that caused undefined behaviour on iOS 16+ when two became
     /// true simultaneously (only the outermost .sheet modifier fired reliably).
-    private enum ActiveSheet: Identifiable {
-        case scanner, history, paywall, scanPacks
+    private enum ActiveSheet: Identifiable, Equatable {
+        case scanner, history, paywall, scanPacks, scanReview
+
         var id: Self { self }
     }
 
@@ -39,14 +41,41 @@ struct ScanHomeView: View {
     @State private var galleryItem: PhotosPickerItem? = nil
     @State private var isCameraActive: Bool          = true
     @State private var scanError: IdentifiableError? = nil
+    @State private var cameraAuthStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
+    @State private var detectedDocument: DocumentQuad? = nil
+    @State private var isExtractingPreview: Bool     = false
+    @State private var reviewCards: [Flashcard]      = []
+    @State private var reviewDeckTitle: String       = ""
+
+    private var isCameraDenied: Bool {
+        cameraAuthStatus == .denied || cameraAuthStatus == .restricted
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Live viewfinder — best back camera with continuous AF/AE.
-            // isActive is toggled on tab appear/disappear to avoid draining
-            // battery when the user is on the Decks or Profile tab.
-            CameraPreviewView(torchOn: $isFlashOn, isActive: isCameraActive)
-                .ignoresSafeArea()
+            // Live viewfinder — best back camera with continuous AF/AE and
+            // throttled live document rectangle detection.
+            CameraPreviewView(
+                torchOn: $isFlashOn,
+                isActive: isCameraActive,
+                onAuthorizationChanged: { status in
+                    cameraAuthStatus = status
+                },
+                onDocumentDetected: { quad in
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        detectedDocument = quad
+                    }
+                }
+            )
+            .ignoresSafeArea()
+
+            // Live document edge highlight overlay (only when camera is active & authorized)
+            if !isCameraDenied, let quad = detectedDocument {
+                LiveDocumentOverlay(quad: quad)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
 
             VStack(spacing: 0) {
                 // ── Trial / promo banner ───────────────────────────
@@ -61,14 +90,25 @@ struct ScanHomeView: View {
                     .padding(.top, 12)
                     .padding(.bottom, 8)
 
+                if isExtractingPreview {
+                    extractingBanner
+                        .padding(.top, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
                 Spacer()
 
-                // ── Center CTA ────────────────────────────────────
-                Button(action: triggerScan) {
-                    centerPrompt
+                // ── Center CTA or unified permission card (never overlapping) ──
+                if isCameraDenied {
+                    cameraPermissionCard
+                        .padding(.horizontal, 28)
+                } else {
+                    Button(action: triggerScan) {
+                        centerPrompt
+                    }
+                    .accessibilityLabel("Scan page")
+                    .accessibilityHint("Opens the scanner to capture a flashcard")
                 }
-                .accessibilityLabel("Scan page")
-                .accessibilityHint("Opens the scanner to capture a flashcard")
 
                 Spacer()
 
@@ -78,9 +118,7 @@ struct ScanHomeView: View {
                     .padding(.bottom, 20)
             }
         }
-        // Single sheet modifier: consolidates 4 previous Bool-driven sheets.
-        // SwiftUI supports only one active sheet per view; multiple .sheet modifiers
-        // on the same view produce undefined behaviour when more than one flag is true.
+        // Single sheet modifier: consolidates all modal sheets.
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .scanner:   scannerSheet
@@ -88,6 +126,14 @@ struct ScanHomeView: View {
             case .paywall:   PaywallRouter { activeSheet = nil }
             case .scanPacks: ScanPackSheet { activeSheet = nil }
                                  .presentationDetents([.medium, .large])
+            case .scanReview:
+                ScanReviewSheet(
+                    cards: reviewCards,
+                    deckTitle: reviewDeckTitle
+                ) {
+                    reviewCards = []
+                    activeSheet = nil
+                }
             }
         }
         // .task(id: galleryItem) replaces .onChange + unstructured Task:
@@ -170,13 +216,21 @@ struct ScanHomeView: View {
             // stays in sync with persisted cards. Passing the token (vs. calling
             // consumeFreeCard directly) ties the debit to this specific gate pass.
             store.consumeSlot(slot)
-            // Guard cancellation before dispatching AI work: if the view disappeared
-            // between save() and here, the .task modifier has already cancelled this
-            // structured task. Without the guard, extractAndApply() still launches,
-            // consumes CPU/GPU for 3–8 s, and writes back to a logically dead context.
+            // Guard cancellation before dispatching AI work.
             guard !Task.isCancelled else { return }
-            await AIEngine.shared.process(card: card, in: modelContext, store: store)
+            isExtractingPreview = true
+            let created = await AIEngine.shared.processReturningCreated(
+                card: card,
+                in: modelContext,
+                store: store
+            )
+            isExtractingPreview = false
             galleryItem = nil
+            if !created.isEmpty, activeSheet == nil {
+                reviewDeckTitle = (targetDeck ?? decks.first)?.title ?? "General"
+                reviewCards = created
+                activeSheet = .scanReview
+            }
         }
         // Pause camera when the scanner sheet takes exclusive camera access.
         // Only .scanner requires hardware exclusion — history/paywall/scanPacks
@@ -299,24 +353,86 @@ struct ScanHomeView: View {
 
     private var centerPrompt: some View {
         VStack(spacing: 22) {
-            Text("Scan a page to create flashcards")
+            Text(detectedDocument != nil ? "Page detected — tap to scan" : "Scan a page to create flashcards")
                 .font(.headline)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
 
             // Large + icon — the primary tap target
             ZStack {
-                // subtle glow ring behind + for depth
                 Circle()
-                    .fill(Color.white.opacity(0.05))
+                    .fill(detectedDocument != nil ? AppColor.brand.opacity(0.22) : Color.white.opacity(0.08))
                     .frame(width: 100, height: 100)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(detectedDocument != nil ? AppColor.brand : Color.white.opacity(0.22), lineWidth: 1.5)
+                    )
 
-                Image(systemName: "plus")
-                    .font(.system(size: 52, weight: .thin))
+                Image(systemName: detectedDocument != nil ? "viewfinder" : "plus")
+                    .font(.system(size: 44, weight: .light))
                     .foregroundStyle(.white)
             }
         }
         .padding(.horizontal, 40)
+    }
+
+    // MARK: - Unified Camera Permission Card (zero overlap)
+
+    private var cameraPermissionCard: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "camera.viewfinder")
+                .font(.system(size: 38, weight: .light))
+                .foregroundStyle(AppColor.brand)
+
+            Text("Camera Access Needed")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            Text("QuizzerAI uses your camera to scan textbook pages and notes into flashcards. You can also import photos from your library.")
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.78))
+                .multilineTextAlignment(.center)
+
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Text("Open Settings")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColor.onBrand)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(AppColor.brand, in: Capsule())
+            }
+            .padding(.top, 4)
+        }
+        .padding(24)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+        )
+    }
+
+    // MARK: - Live Extraction Banner
+
+    private var extractingBanner: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .tint(.white)
+                .scaleEffect(0.85)
+            Text("Nori is reading your page…")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
     }
 
     // MARK: - Camera Controls
@@ -369,10 +485,14 @@ struct ScanHomeView: View {
 
     @ViewBuilder
     private var scannerSheet: some View {
-        if let deck = targetDeck {
-            DocumentScannerView(deck: deck, onLimitHit: { activeSheet = .paywall })
-        } else if let first = decks.first {
-            DocumentScannerView(deck: first, onLimitHit: { activeSheet = .paywall })
+        if let deck = targetDeck ?? decks.first {
+            DocumentScannerView(
+                deck: deck,
+                onCardsCreated: { seedCards in
+                    extractAndReview(seedCards: seedCards, deckTitle: deck.title)
+                },
+                onLimitHit: { activeSheet = .paywall }
+            )
         } else {
             // No decks yet — show inline message
             VStack(spacing: 20) {
@@ -415,6 +535,51 @@ struct ScanHomeView: View {
             activeSheet = .scanner
         } else {
             showDeckPicker = true       // let user pick which deck
+        }
+    }
+
+    /// Runs on-device AI extraction on newly scanned seed cards and opens
+    /// `ScanReviewSheet` so the user can keep, edit, or discard extracted cards.
+    private func extractAndReview(seedCards: [Flashcard], deckTitle: String) {
+        Task { @MainActor in
+            isExtractingPreview = true
+            var allExtracted: [Flashcard] = []
+            for seed in seedCards {
+                let created = await AIEngine.shared.processReturningCreated(
+                    card: seed,
+                    in: modelContext,
+                    store: store
+                )
+                allExtracted.append(contentsOf: created)
+            }
+            isExtractingPreview = false
+            if !allExtracted.isEmpty, activeSheet == nil {
+                reviewDeckTitle = deckTitle
+                reviewCards = allExtracted
+                activeSheet = .scanReview
+            }
+        }
+    }
+}
+
+// MARK: - Live Document Edge Overlay
+
+/// Draws a smooth translucent Liquid Glass quadrilateral around a detected page
+/// in the live camera viewfinder.
+private struct LiveDocumentOverlay: View {
+    let quad: DocumentQuad
+
+    var body: some View {
+        GeometryReader { geo in
+            let path = quad.path(in: geo.size)
+            ZStack {
+                path.fill(AppColor.brand.opacity(0.14))
+                path.stroke(
+                    AppColor.brand,
+                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+                )
+                .shadow(color: AppColor.brand.opacity(0.45), radius: 8)
+            }
         }
     }
 }

@@ -58,12 +58,23 @@ final class AIEngine {
     /// - Parameter store: When provided, the free-tier gate is checked before processing.
     ///   Free-card consumption is handled by callers at insertion time.
     func process(card: Flashcard, in modelContext: ModelContext, store: StoreManager? = nil) async {
+        _ = await processReturningCreated(card: card, in: modelContext, store: store)
+    }
+
+    /// Runs the extraction pipeline and returns every `.active` flashcard created
+    /// for `card` (the seed card plus any 1–4 sibling cards) so interactive scan
+    /// flows can present a preview/selection sheet before finalizing.
+    func processReturningCreated(
+        card: Flashcard,
+        in modelContext: ModelContext,
+        store: StoreManager? = nil
+    ) async -> [Flashcard] {
         let model = SystemLanguageModel.default
         guard case .available = model.availability else {
             handleModelUnavailable(model.availability, card: card, in: modelContext)
-            return
+            return []
         }
-        await extractAndApply(card: card, in: modelContext, store: store)
+        return await extractAndApply(card: card, in: modelContext, store: store)
     }
 
     // MARK: - Batch (JIT — first N cards only)
@@ -163,11 +174,12 @@ final class AIEngine {
     /// Shared core for all process() variants: free-tier gate → OCR → LLM → card update → save.
     /// Creates a fresh `LanguageModelSession` per invocation so each card's extraction is
     /// independent — no shared conversation history, no unbounded context growth across a batch.
+    @discardableResult
     private func extractAndApply(
         card: Flashcard,
         in modelContext: ModelContext,
         store: StoreManager?
-    ) async {
+    ) async -> [Flashcard] {
         // Scan quota is enforced and debited at insertion time (ScanHomeView /
         // DocumentScannerView). Re-checking it here would wrongly fail the card the
         // user just paid their LAST free scan for, so no gate lives in this method.
@@ -177,7 +189,7 @@ final class AIEngine {
         guard let imageData = card.rawPhotoData else {
             card.state = .failed
             do { try modelContext.save() } catch { AppLog.ai.warning("Image guard save failed: \(error.localizedDescription, privacy: .public)") }
-            return
+            return []
         }
 
         // Cancellation guard before the first expensive GCD hop.
@@ -185,7 +197,7 @@ final class AIEngine {
         // cooperative cancellation — once the block starts, it runs to completion
         // even if the parent Task was cancelled. Checking here avoids spending
         // 80–200 ms on JPEG decode + thumbnail scaling for a dismissed view.
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return [] }
 
         // Decode the 5–15 MB JPEG on a background thread — UIImage(data:) and
         // scaledDown(toWidth:) are synchronous and take 80–200 ms on large scans.
@@ -223,7 +235,7 @@ final class AIEngine {
         guard let decodeResult else {
             card.state = .failed
             do { try modelContext.save() } catch { AppLog.ai.warning("Image guard save failed: \(error.localizedDescription, privacy: .public)") }
-            return
+            return []
         }
         let cgImageBox    = decodeResult.box
         let thumbnailData = decodeResult.thumbnailData
@@ -238,7 +250,7 @@ final class AIEngine {
         // VNRecognizeTextRequest is submitted to the queue it runs to completion
         // regardless of Swift concurrency's cooperative cancellation signal.
         // Checking here avoids a 2–5 s Neural Engine pass for a dismissed view.
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return [] }
 
         // Step 1 — OCR the image with Vision (fully offline, Neural Engine)
         let extractedText: String
@@ -248,14 +260,14 @@ final class AIEngine {
             AppLog.ai.warning("OCR failed for card \(card.id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
             card.state = .failed
             do { try modelContext.save() } catch { AppLog.ai.warning("OCR failure save failed: \(error.localizedDescription, privacy: .public)") }
-            return
+            return []
         }
 
         guard !extractedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             AppLog.ai.warning("OCR returned empty text for card \(card.id.uuidString, privacy: .public)")
             card.state = .failed
             do { try modelContext.save() } catch { AppLog.ai.warning("Empty text save failed: \(error.localizedDescription, privacy: .public)") }
-            return
+            return []
         }
 
         // Minimum-content guard: page numbers, headers, and nearly-blank pages produce
@@ -270,7 +282,7 @@ final class AIEngine {
             card.state = .failed
             card.explanation = "Not enough readable text on this page to create a flashcard. Try scanning a page with more content."
             do { try modelContext.save() } catch { AppLog.ai.warning("Short text save failed: \(error.localizedDescription, privacy: .public)") }
-            return
+            return []
         }
 
         // Step 2 — Generate structured flashcard from extracted text
@@ -314,8 +326,10 @@ final class AIEngine {
                 AppLog.ai.warning("Model returned 0 cards for \(card.id.uuidString, privacy: .public)")
                 card.state = .failed
                 do { try modelContext.save() } catch { AppLog.ai.warning("Empty-set save failed: \(error.localizedDescription, privacy: .public)") }
-                return
+                return []
             }
+
+            var createdCards: [Flashcard] = [card]
 
             // Seed card receives the first extracted flashcard.
             card.question = first.question
@@ -338,6 +352,7 @@ final class AIEngine {
                 sibling.state = .active
                 sibling.deck = card.deck
                 modelContext.insert(sibling)
+                createdCards.append(sibling)
             }
             // Store the pre-computed 200 pt thumbnail. Guard against nil — UIImage
             // jpegData(compressionQuality:) can return nil under severe memory pressure.
@@ -358,18 +373,21 @@ final class AIEngine {
             }
             // Note: free card consumption is handled by callers (DocumentScannerView,
             // ScanHomeView) at insertion time — not here — to prevent double-counting.
+            do { try modelContext.save() } catch { AppLog.ai.warning("Final save failed: \(error.localizedDescription, privacy: .public)") }
+            return createdCards
 
         } catch is CancellationError {
             // Task was cancelled (e.g. BGTask expiry, view dismiss) — leave the card
             // in .pending state so it can be retried on the next processing run.
             AppLog.ai.info("AI extraction cancelled for card \(card.id.uuidString, privacy: .public)")
-            return
+            return []
         } catch {
             AppLog.ai.warning("AI extraction failed for card \(card.id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
             card.state = .failed
         }
 
         do { try modelContext.save() } catch { AppLog.ai.warning("Final save failed: \(error.localizedDescription, privacy: .public)") }
+        return []
     }
 
     // MARK: - Vision OCR (private)
