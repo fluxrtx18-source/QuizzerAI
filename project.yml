@@ -44,6 +44,8 @@ targets:
     info:
       path: QuizzerAI/Resources/Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: "QuizzerAI uses your camera to scan textbook pages and handwritten notes into flashcards."
         NSPhotoLibraryUsageDescription: "Choose photos from your library to scan as flashcards using QuizzerAI's AI extraction."
