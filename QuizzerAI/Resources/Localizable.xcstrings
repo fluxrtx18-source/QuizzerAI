@@ -453,6 +453,47 @@
         }
       }
     },
+    "1 page → 3 cards": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 page → 3 cards"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 sayfa → 3 kart"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 página → 3 tarjetas"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Seite → 3 Karten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 page → 3 cartes"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 página → 3 cartões"
+          }
+        }
+      }
+    },
     "100% On-Device Apple Intelligence": {
       "extractionState": "manual",
       "localizations": {
@@ -736,6 +777,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ativo"
+          }
+        }
+      }
+    },
+    "Activity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkinlik"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actividad"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktivität"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activité"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atividade"
           }
         }
       }
@@ -1051,7 +1133,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Darstellung"
+            "value": "Erscheinungsbild"
           }
         },
         "fr": {
@@ -1355,6 +1437,47 @@
         }
       }
     },
+    "CHAPTER 4 · STUDY NOTES": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHAPTER 4 · STUDY NOTES"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BÖLÜM 4 · DERS NOTLARI"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CAPÍTULO 4 · APUNTES"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KAPITEL 4 · LERNNOTIZEN"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHAPITRE 4 · NOTES DE COURS"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CAPÍTULO 4 · NOTAS DE ESTUDO"
+          }
+        }
+      }
+    },
     "Camera Access Needed": {
       "extractionState": "manual",
       "localizations": {
@@ -1515,6 +1638,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cartão %lld de %lld"
+          }
+        }
+      }
+    },
+    "Cards": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cards"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kartlar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarjetas"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cartes"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cartões"
           }
         }
       }
@@ -1683,6 +1847,47 @@
         }
       }
     },
+    "Contact Support": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contact Support"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destek ile İletişim"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contactar soporte"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support kontaktieren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contacter le support"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contatar suporte"
+          }
+        }
+      }
+    },
     "Continue": {
       "extractionState": "manual",
       "localizations": {
@@ -1761,6 +1966,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Continuar mesmo assim"
+          }
+        }
+      }
+    },
+    "Continue to your first deck": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue to your first deck"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İlk destene devam et"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar a tu primer mazo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter zum ersten Stapel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer vers votre premier paquet"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar para seu primeiro baralho"
           }
         }
       }
@@ -2913,6 +3159,47 @@
         }
       }
     },
+    "Edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Düzenle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bearbeiten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar"
+          }
+        }
+      }
+    },
     "Edit Card": {
       "extractionState": "manual",
       "localizations": {
@@ -3237,6 +3524,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Explicação ou dica de memória"
+          }
+        }
+      }
+    },
+    "FAQ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FAQ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSS"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preguntas frecuentes"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FAQ"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FAQ"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntas frequentes"
           }
         }
       }
@@ -3774,6 +4102,88 @@
         }
       }
     },
+    "Legal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legal"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yasal"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechtliches"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mentions légales"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legal"
+          }
+        }
+      }
+    },
+    "Manage Subscription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Subscription"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aboneliği Yönet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestionar suscripción"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abo verwalten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérer l'abonnement"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerenciar assinatura"
+          }
+        }
+      }
+    },
     "Mastered": {
       "extractionState": "manual",
       "localizations": {
@@ -4139,6 +4549,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Novo cartão"
+          }
+        }
+      }
+    },
+    "Next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İleri"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siguiente"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivant"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximo"
           }
         }
       }
@@ -4594,6 +5045,47 @@
         }
       }
     },
+    "Now imagine scanning a full chapter in 30 seconds.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now imagine scanning a full chapter in 30 seconds."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdi tüm bir bölümü 30 saniyede taradığını hayal et."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora imagina escanear un capítulo completo en 30 segundos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stell dir vor, ein ganzes Kapitel in 30 Sekunden zu scannen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imaginez maintenant scanner un chapitre entier en 30 secondes."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora imagine escanear um capítulo inteiro em 30 segundos."
+          }
+        }
+      }
+    },
     "OK": {
       "extractionState": "manual",
       "localizations": {
@@ -4963,6 +5455,88 @@
         }
       }
     },
+    "Point your camera at any textbook or notes and get flashcards instantly — nothing ever leaves your device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Point your camera at any textbook or notes and get flashcards instantly — nothing ever leaves your device."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameranı herhangi bir kitap veya nota tut, anında kart üret — verilerin cihazından asla çıkmaz."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apunta tu cámara a cualquier libro o apunte y obtén tarjetas al instante — nada sale de tu dispositivo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richte die Kamera auf Bücher oder Notizen für sofortige Lernkarten — alles bleibt auf deinem Gerät."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visez n'importe quel manuel ou note pour obtenir des cartes instantanément — rien ne quitte votre appareil."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aponte a câmera para qualquer livro ou nota e gere cartões na hora — nada sai do seu dispositivo."
+          }
+        }
+      }
+    },
+    "Privacy Policy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy Policy"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizlilik Politikası"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política de privacidad"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenschutzrichtlinie"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Politique de confidentialité"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política de privacidade"
+          }
+        }
+      }
+    },
     "Pro": {
       "extractionState": "manual",
       "localizations": {
@@ -5000,6 +5574,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pro"
+          }
+        }
+      }
+    },
+    "Pro uses spaced repetition to show cards at the perfect time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro uses spaced repetition to show cards at the perfect time"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro, kartları tam unutmak üzereyken aralıklı tekrarla gösterir"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro usa repetición espaciada para mostrar tarjetas en el momento exacto"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro nutzt Spaced Repetition für den perfekten Lernzeitpunkt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro utilise la répétition espacée au moment idéal"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Pro usa repetição espaçada no momento perfeito"
           }
         }
       }
@@ -5496,6 +6111,88 @@
         }
       }
     },
+    "QuizzerAI User": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI User"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI Kullanıcısı"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usuario de QuizzerAI"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI-Nutzer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisateur QuizzerAI"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usuário QuizzerAI"
+          }
+        }
+      }
+    },
+    "QuizzerAI couldn't open your flashcard database after an update. Your data has been backed up automatically.\n\nReset the database to start fresh, or continue in read-only mode (changes won't be saved).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI couldn't open your flashcard database after an update. Your data has been backed up automatically.\n\nReset the database to start fresh, or continue in read-only mode (changes won't be saved)."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI bir güncelleme sonrası kart veritabanını açamadı. Verilerin otomatik olarak yedeklendi.\n\nTemiz başlamak için veritabanını sıfırla veya salt okunur modda devam et (değişiklikler kaydedilmez)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI no pudo abrir tu base de datos tras una actualización. Tus datos se respaldaron automáticamente.\n\nRestablece la base de datos para empezar de nuevo o continúa en modo solo lectura."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI konnte deine Kartendatenbank nach einem Update nicht öffnen. Deine Daten wurden automatisch gesichert.\n\nSetze die Datenbank zurück oder fahre im schreibgeschützten Modus fort."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI n'a pas pu ouvrir votre base de données après une mise à jour. Vos données ont été sauvegardées.\n\nRéinitialisez la base ou continuez en lecture seule."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O QuizzerAI não conseguiu abrir seu banco de dados após uma atualização. Seus dados foram salvos automaticamente.\n\nRedefina o banco para recomeçar ou continue no modo somente leitura."
+          }
+        }
+      }
+    },
     "QuizzerAI needs camera access to scan pages into flashcards. Enable it in Settings → QuizzerAI → Camera.": {
       "extractionState": "manual",
       "localizations": {
@@ -5578,6 +6275,47 @@
         }
       }
     },
+    "Rate QuizzerAI": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate QuizzerAI"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI'ı Değerlendir"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calificar QuizzerAI"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QuizzerAI bewerten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noter QuizzerAI"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avaliar o QuizzerAI"
+          }
+        }
+      }
+    },
     "Reading your scan…": {
       "extractionState": "manual",
       "localizations": {
@@ -5656,6 +6394,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lembrar às"
+          }
+        }
+      }
+    },
+    "Reminders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hatırlatıcılar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recordatorios"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erinnerungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappels"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lembretes"
           }
         }
       }
@@ -6275,6 +7054,47 @@
         }
       }
     },
+    "Scan any page\nin seconds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan any page\nin seconds"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her sayfayı\nsaniyeler içinde tara"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanea cualquier página\nen segundos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jede Seite in\nSekunden scannen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scannez chaque page\nen quelques secondes"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escaneie qualquer página\nem segundos"
+          }
+        }
+      }
+    },
     "Scan history": {
       "extractionState": "manual",
       "localizations": {
@@ -6353,6 +7173,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escaneie ou adicione um segundo cartão para ativar o Modo Quiz."
+          }
+        }
+      }
+    },
+    "Scan packs are one-time purchases — no subscription required. Packs never expire and are non-refundable once used.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan packs are one-time purchases — no subscription required. Packs never expire and are non-refundable once used."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarama paketleri tek seferlik satın alımlardır — abonelik gerekmez. Süresi dolmaz ve kullanıldıktan sonra iade edilemez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los paquetes son compras únicas sin suscripción. Nunca caducan y no son reembolsables una vez usados."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan-Pakete sind Einmalkäufe ohne Abo. Sie verfallen nie und sind nach Nutzung nicht erstattungsfähig."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les packs sont des achats uniques sans abonnement. Ils n'expirent jamais et ne sont pas remboursables une fois utilisés."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pacotes são compras únicas sem assinatura. Nunca expiram e não são reembolsáveis após o uso."
+          }
+        }
+      }
+    },
+    "Scan packs never expire. Use them at your own pace.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan packs never expire. Use them at your own pace."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarama paketlerinin süresi dolmaz. Kendi hızında kullan."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los paquetes de escaneo nunca caducan. Úsalos a tu ritmo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan-Pakete verfallen nie. Nutze sie in deinem Tempo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les packs de scans n'expirent jamais. Utilisez-les à votre rythme."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pacotes de escaneamento nunca expiram. Use no seu ritmo."
           }
         }
       }
@@ -6640,6 +7542,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ver planos →"
+          }
+        }
+      }
+    },
+    "See your first deck →": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See your first deck →"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İlk desteni gör →"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver tu primer mazo →"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ersten Stapel ansehen →"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir votre premier paquet →"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver seu primeiro baralho →"
           }
         }
       }
@@ -7013,6 +7956,47 @@
         }
       }
     },
+    "Studied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Studied"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışılan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estudiadas"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelernt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Étudiées"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estudados"
+          }
+        }
+      }
+    },
     "Study Classes": {
       "extractionState": "manual",
       "localizations": {
@@ -7091,6 +8075,129 @@
           "stringUnit": {
             "state": "translated",
             "value": "Matéria (opcional)"
+          }
+        }
+      }
+    },
+    "Subscription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abonelik"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suscripción"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abonnement"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abonnement"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assinatura"
+          }
+        }
+      }
+    },
+    "Subscription auto-renews unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in Settings › [Your Name] › Subscriptions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription auto-renews unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in Settings › [Your Name] › Subscriptions."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abonelik, mevcut dönemin bitiminden en az 24 saat önce iptal edilmediği sürece otomatik yenilenir. İstediğin zaman Ayarlar › [Adın] › Abonelikler'den yönetebilirsin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La suscripción se renueva automáticamente salvo cancelación al menos 24 horas antes del final del periodo. Gestiónala en Ajustes › [Tu nombre] › Suscripciones."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Abo verlängert sich automatisch, sofern es nicht mindestens 24 Stunden vor Ablauf gekündigt wird. Verwaltung unter Einstellungen › [Dein Name] › Abonnements."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'abonnement se renouvelle automatiquement sauf annulation au moins 24 h avant la fin de la période. Gérez-le dans Réglages › [Votre nom] › Abonnements."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A assinatura renova automaticamente salvo cancelamento até 24h antes do fim do período. Gerencie em Ajustes › [Seu Nome] › Assinaturas."
+          }
+        }
+      }
+    },
+    "Support": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destek"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soporte"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assistance"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suporte"
           }
         }
       }
@@ -7177,6 +8284,47 @@
         }
       }
     },
+    "Tap card to flip back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap card to flip back"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri çevirmek için karta dokun"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca la tarjeta para volver"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippen zum Zurückdrehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez pour retourner"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque no cartão para virar"
+          }
+        }
+      }
+    },
     "Tap the card to reveal the answer": {
       "extractionState": "manual",
       "localizations": {
@@ -7255,6 +8403,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toque para revelar"
+          }
+        }
+      }
+    },
+    "Terms of Use": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terms of Use"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanım Koşulları"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Términos de uso"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzungsbedingungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conditions d'utilisation"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termos de uso"
           }
         }
       }
@@ -7628,6 +8817,47 @@
         }
       }
     },
+    "Unlock smart scheduling": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock smart scheduling"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı tekrarı aç"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desbloquea el repaso inteligente"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intelligente Planung freischalten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Débloquez la révision intelligente"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desbloqueie a revisão inteligente"
+          }
+        }
+      }
+    },
     "Unlock your full\nstudy potential": {
       "extractionState": "manual",
       "localizations": {
@@ -7658,13 +8888,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Libère tout ton\npotentiel d'étude"
+            "value": "Libérez tout votre\npotentiel d'étude"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desbloqueie todo o seu\npotencial de estudo"
+            "value": "Desbloqueie todo seu\npotencial de estudo"
           }
         }
       }
@@ -7915,6 +9145,47 @@
         }
       }
     },
+    "What you're missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you're missing"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaçırdıkların"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que te estás perdiendo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was du verpasst"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce que vous manquez"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que você está perdendo"
+          }
+        }
+      }
+    },
     "You have %lld cards due": {
       "extractionState": "manual",
       "localizations": {
@@ -8034,6 +9305,170 @@
           "stringUnit": {
             "state": "translated",
             "value": "Você usou todas as digitalizações grátis"
+          }
+        }
+      }
+    },
+    "Your database has been reset. Please force-quit QuizzerAI and reopen it to start fresh.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your database has been reset. Please force-quit QuizzerAI and reopen it to start fresh."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veritabanın sıfırlandı. Temiz başlamak için QuizzerAI'ı kapatıp yeniden aç."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu base de datos se ha restablecido. Cierra QuizzerAI y vuelve a abrirlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Datenbank wurde zurückgesetzt. Schließe QuizzerAI vollständig und öffne es neu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre base de données a été réinitialisée. Fermez et rouvrez QuizzerAI."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu banco de dados foi redefinido. Feche e reabra o QuizzerAI para recomeçar."
+          }
+        }
+      }
+    },
+    "Your purchase is waiting for approval. You'll be notified once it's confirmed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your purchase is waiting for approval. You'll be notified once it's confirmed."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satın alma işlemin onay bekliyor. Onaylandığında bildirim alacaksın."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu compra está esperando aprobación. Te avisaremos en cuanto se confirme."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Kauf wartet auf Genehmigung. Du wirst nach Bestätigung benachrichtigt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre achat attend une approbation. Vous serez averti dès confirmation."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua compra aguarda aprovação. Você será notificado assim que for confirmada."
+          }
+        }
+      }
+    },
+    "Your purchase is waiting for approval. You'll get access as soon as it's confirmed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your purchase is waiting for approval. You'll get access as soon as it's confirmed."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satın alma işlemin onay bekliyor. Onaylanır onaylanmaz erişimin açılacak."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu compra está esperando aprobación. Tendrás acceso en cuanto se confirme."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Kauf wartet auf Genehmigung. Du erhältst sofort Zugang nach Bestätigung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre achat attend une approbation. L'accès sera activé dès confirmation."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua compra aguarda aprovação. Você terá acesso assim que for confirmada."
+          }
+        }
+      }
+    },
+    "Your purchase is waiting for approval. You'll get your scans as soon as it's confirmed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your purchase is waiting for approval. You'll get your scans as soon as it's confirmed."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satın alma işlemin onay bekliyor. Onaylanır onaylanmaz tarama hakların tanımlanacak."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu compra está esperando aprobación. Recibirás tus escaneos en cuanto se confirme."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Kauf wartet auf Genehmigung. Deine Scans werden nach Bestätigung gutgeschrieben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre achat attend une approbation. Vos scans seront crédités dès confirmation."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua compra aguarda aprovação. Seus escaneamentos serão liberados após a confirmação."
           }
         }
       }

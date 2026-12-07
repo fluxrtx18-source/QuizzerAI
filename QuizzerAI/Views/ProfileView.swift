@@ -507,9 +507,10 @@ struct ProfileView: View {
     // MARK: - Helpers
 
     @ViewBuilder
-    private func sectionCard(title: String, @ViewBuilder rows: () -> some View) -> some View {
+    private func sectionCard(title: LocalizedStringKey, @ViewBuilder rows: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title.uppercased())
+            Text(title)
+                .textCase(.uppercase)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(AppColor.sectionTitle)
                 .padding(.leading, 4)
@@ -524,7 +525,7 @@ struct ProfileView: View {
     private func profileRow(
         icon: String,
         iconColor: Color,
-        label: String,
+        label: LocalizedStringKey,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -582,7 +583,7 @@ private struct ProfileStatsStrip: View {
         .background(Color("CardBG"), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func statCell(value: String, label: String) -> some View {
+    private func statCell(value: String, label: LocalizedStringKey) -> some View {
         VStack(spacing: 4) {
             Text(value)
                 .font(.system(size: 22, weight: .black, design: .monospaced))
