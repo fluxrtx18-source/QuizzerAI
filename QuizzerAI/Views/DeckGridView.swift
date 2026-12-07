@@ -12,6 +12,7 @@ private enum DeckGridActiveSheet: Identifiable {
     case paywall
     case swipeQueue(Flashcard)
     case cramMode
+    case quizMode
     case editCard(Flashcard)
     case newManualCard
 
@@ -21,6 +22,7 @@ private enum DeckGridActiveSheet: Identifiable {
         case .paywall:              return "paywall"
         case .swipeQueue(let card): return "swipeQueue-\(card.id.uuidString)"
         case .cramMode:             return "cramMode"
+        case .quizMode:             return "quizMode"
         case .editCard(let card):   return "editCard-\(card.id.uuidString)"
         case .newManualCard:        return "newManualCard"
         }
@@ -80,6 +82,7 @@ struct DeckGridView: View {
     @State private var cachedPendingCount: Int = 0
     @State private var cachedActiveCount: Int = 0
     @State private var cachedTotalCount: Int = 0
+    @State private var cachedMastery: DeckMasteryStats = DeckMasteryStats(newCount: 0, learningCount: 0, masteredCount: 0)
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: horizontalSizeClass == .regular ? 210 : 104), spacing: 12)]
@@ -162,6 +165,8 @@ struct DeckGridView: View {
                 SwipeQueueView(deck: deck, startingCard: card)
             case .cramMode:
                 CramModeView(deck: deck)
+            case .quizMode:
+                QuizModeView(deck: deck)
             case .editCard(let card):
                 CardEditorSheet(mode: .edit(card))
             case .newManualCard:
@@ -211,6 +216,7 @@ struct DeckGridView: View {
             cachedTotalCount   = counts.total
             cachedPendingCount = counts.pending
             cachedActiveCount  = counts.active
+            cachedMastery      = deck.masteryStats
         }
         .onDisappear {
             // Cancel any in-flight toast dismissal task so it does not retain the
@@ -222,21 +228,17 @@ struct DeckGridView: View {
     // MARK: - Subviews
 
     private var deckHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(cachedTotalCount) cards")
-                        .font(.footnote.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    let progress = cachedTotalCount > 0
-                        ? Double(cachedActiveCount) / Double(cachedTotalCount) : 0
-                    ProgressView(value: progress)
-                        .tint(AppColor.brand)
-                        .frame(width: 120)
-                        .accessibilityLabel("\(cachedActiveCount) of \(cachedTotalCount) cards active")
-                }
+                Text("\(cachedTotalCount) cards")
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
                 Spacer()
                 pendingBadge
+            }
+
+            if cachedMastery.activeTotal > 0 {
+                DeckMasteryBar(stats: cachedMastery)
             }
         }
     }
@@ -336,7 +338,7 @@ struct DeckGridView: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             Button {
                 if store.canCreateCard {
                     activeSheet = .scanner
@@ -347,10 +349,26 @@ struct DeckGridView: View {
                 Label("Scan", systemImage: "camera.viewfinder")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    .frame(height: 50)
                     .background(Color("CardBG"), in: RoundedRectangle(cornerRadius: 14))
             }
             .foregroundStyle(AppColor.brand)
+
+            Button {
+                activeSheet = .quizMode
+            } label: {
+                Label("Quiz", systemImage: "list.bullet.clipboard")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(Color("CardBG"), in: RoundedRectangle(cornerRadius: 14))
+            }
+            .foregroundStyle(AppColor.textPrimary)
+            .disabled(cachedActiveCount < 2)
+            .opacity(cachedActiveCount < 2 ? 0.4 : 1)
+            .accessibilityHint(cachedActiveCount < 2
+                ? "Disabled — need at least 2 active cards for Quiz Mode"
+                : "Starts a 4-choice quiz from this deck")
 
             Button {
                 activeSheet = .cramMode
@@ -358,19 +376,17 @@ struct DeckGridView: View {
                 Label("Cram", systemImage: "bolt.fill")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    .frame(height: 50)
                     .background(AppColor.brand, in: RoundedRectangle(cornerRadius: 14))
                     .foregroundStyle(AppColor.onBrand)
             }
             .disabled(cachedActiveCount == 0)
             .opacity(cachedActiveCount == 0 ? 0.4 : 1)
-            // Without an explicit hint, VoiceOver on a disabled button says nothing
-            // about why — leaving users confused. The hint explains the prerequisite.
             .accessibilityHint(cachedActiveCount == 0
                 ? "Disabled — scan and process at least one card first"
                 : "Starts a flashcard study session for this deck")
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.bottom, 28)
         .background(.ultraThinMaterial)
     }

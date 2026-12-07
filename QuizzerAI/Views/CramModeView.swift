@@ -47,6 +47,10 @@ struct CramModeView: View {
     /// Stored so a rapid double-tap on "Got it" cancels the previous 150 ms
     /// delay Task before it fires, preventing a double index advance.
     @State private var advanceTask: Task<Void, Never>?
+    @State private var missedCurrentCard = false
+    @State private var simpleExplanation: String? = nil
+    @State private var isExplaining = false
+    @State private var explainTask: Task<Void, Never>?
 
     private var currentCard: Flashcard? {
         guard currentIndex < cards.count else { return nil }
@@ -209,17 +213,67 @@ struct CramModeView: View {
     @ViewBuilder
     private var answerControls: some View {
         VStack(spacing: 12) {
-            if isFlipped {
+            if missedCurrentCard {
+                VStack(spacing: 10) {
+                    if let text = simpleExplanation {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Nori's simple explanation", systemImage: "lightbulb.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(AppColor.brand)
+                            Text(text)
+                                .font(.subheadline)
+                                .foregroundStyle(AppColor.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .liquidGlassCard(cornerRadius: 16)
+                    }
+
+                    HStack(spacing: 12) {
+                        if simpleExplanation == nil {
+                            Button(action: requestSimpleExplanation) {
+                                HStack(spacing: 6) {
+                                    if isExplaining {
+                                        ProgressView().scaleEffect(0.8)
+                                    } else {
+                                        Image(systemName: "lightbulb.min")
+                                    }
+                                    Text(isExplaining ? "Thinking…" : "Explain simply")
+                                        .font(.system(size: 14, weight: .semibold))
+                                }
+                                .foregroundStyle(AppColor.brand)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(AppColor.brand.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                            }
+                            .disabled(isExplaining)
+                        }
+
+                        Button(action: advanceToNextCard) {
+                            Label("Next", systemImage: "arrow.right")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(AppColor.onBrand)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(AppColor.brand, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 32)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if isFlipped {
                 HStack(spacing: 14) {
                     Button {
                         recordAnswer(correct: false)
                     } label: {
                         Label("Again", systemImage: "arrow.counterclockwise")
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Color(hex: "#FF6B6B"))
+                            .foregroundStyle(AppColor.destructive)
                             .frame(maxWidth: .infinity)
                             .frame(height: 48)
-                            .background(Color(hex: "#FF6B6B").opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                            .background(AppColor.destructive.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                     }
 
                     Button {
@@ -227,20 +281,25 @@ struct CramModeView: View {
                     } label: {
                         Label("Got it", systemImage: "checkmark")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .foregroundStyle(AppColor.success)
                             .frame(maxWidth: .infinity)
                             .frame(height: 48)
-                            .background(Color(hex: "#10B981").opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                            .background(AppColor.success.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
                     }
                 }
                 .padding(.horizontal, 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
 
-            Text(isFlipped ? "Tap card to flip back" : "Tap the card to reveal the answer")
-                .font(.system(size: 13))
-                .foregroundStyle(AppColor.textMuted)
-                .padding(.bottom, 40)
+                Text("Tap card to flip back")
+                    .font(.system(size: 13))
+                    .foregroundStyle(AppColor.textMuted)
+                    .padding(.bottom, 40)
+            } else {
+                Text("Tap the card to reveal the answer")
+                    .font(.system(size: 13))
+                    .foregroundStyle(AppColor.textMuted)
+                    .padding(.bottom, 40)
+            }
         }
     }
 
@@ -302,9 +361,26 @@ struct CramModeView: View {
             unsavedAnswerCount = 0
         }
 
+        // On "Again", pause briefly so the user can tap Nori's "Explain simply"
+        // before advancing to the next card.
+        if !correct {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                missedCurrentCard = true
+            }
+            return
+        }
+
+        advanceToNextCard()
+    }
+
+    private func advanceToNextCard() {
+        explainTask?.cancel()
         withAnimation {
             isFlipped = false
             showExplanation = false
+            missedCurrentCard = false
+            simpleExplanation = nil
+            isExplaining = false
         }
 
         advanceTask?.cancel()
@@ -312,11 +388,8 @@ struct CramModeView: View {
             do {
                 try await Task.sleep(for: .milliseconds(150))
             } catch {
-                return  // Task cancelled — don't advance
+                return
             }
-            // Second guard: if the task was cancelled after the sleep returned
-            // (e.g. a rapid second tap cancelled us between the catch and here),
-            // bail out rather than double-advancing the card index.
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.38)) {
                 if currentIndex + 1 >= cards.count {
@@ -324,6 +397,24 @@ struct CramModeView: View {
                 } else {
                     currentIndex += 1
                 }
+            }
+        }
+    }
+
+    private func requestSimpleExplanation() {
+        guard let card = currentCard else { return }
+        isExplaining = true
+        explainTask?.cancel()
+        explainTask = Task { @MainActor in
+            let text = await AIEngine.shared.explainSimply(
+                question: card.question ?? "",
+                answer: card.answer ?? "",
+                existingExplanation: card.explanation
+            )
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.22)) {
+                simpleExplanation = text
+                isExplaining = false
             }
         }
     }

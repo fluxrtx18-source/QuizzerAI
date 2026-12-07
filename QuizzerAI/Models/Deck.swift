@@ -82,4 +82,48 @@ final class Deck {
     }
 
     var dueCount: Int { flashcards.count(where: { $0.isDue }) }
+
+    /// Single-pass SM-2 mastery breakdown across all active flashcards in this deck.
+    var masteryStats: DeckMasteryStats {
+        var newCount = 0
+        var learningCount = 0
+        var masteredCount = 0
+        for card in flashcards where card.state == .active {
+            if card.reviewCount >= 2 {
+                masteredCount += 1
+            } else if card.reviewCount == 1 {
+                learningCount += 1
+            } else {
+                newCount += 1
+            }
+        }
+        return DeckMasteryStats(
+            newCount: newCount,
+            learningCount: learningCount,
+            masteredCount: masteredCount
+        )
+    }
+}
+
+/// SM-2 memory health snapshot for a deck.
+struct DeckMasteryStats: Equatable, Sendable {
+    let newCount: Int
+    let learningCount: Int
+    let masteredCount: Int
+
+    var activeTotal: Int { newCount + learningCount + masteredCount }
+
+    var masteredFraction: Double {
+        guard activeTotal > 0 else { return 0 }
+        return Double(masteredCount) / Double(activeTotal)
+    }
+
+    var learningFraction: Double {
+        guard activeTotal > 0 else { return 0 }
+        return Double(learningCount) / Double(activeTotal)
+    }
+
+    var masteredPercent: Int {
+        Int((masteredFraction * 100).rounded())
+    }
 }

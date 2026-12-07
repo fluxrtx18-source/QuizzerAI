@@ -77,6 +77,50 @@ final class AIEngine {
         return await extractAndApply(card: card, in: modelContext, store: store)
     }
 
+    // MARK: - On-Device "Explain Simply" Follow-Up
+
+    /// Re-explains a missed flashcard using a fresh on-device `LanguageModelSession`
+    /// in at most 2 concise sentences with a concrete everyday analogy, matching the
+    /// card's language. Falls back gracefully when Apple Intelligence isn't ready.
+    func explainSimply(
+        question: String,
+        answer: String,
+        existingExplanation: String? = nil
+    ) async -> String {
+        let fallback = existingExplanation?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = SystemLanguageModel.default
+        guard case .available = model.availability else {
+            if let fallback, !fallback.isEmpty { return fallback }
+            return "On-device AI isn't ready yet. Review the answer above and try again shortly."
+        }
+
+        let coachInstructions = """
+        You are Nori, a concise, friendly study coach.
+        Re-explain the concept from the flashcard in at most 2 short sentences using a concrete everyday analogy.
+        Match the EXACT language of the question (English, Turkish, Spanish, German, French, or Portuguese).
+        Plain text only — no bullet points, no markdown, no intro phrases.
+        """
+
+        let prompt = """
+        Question: \(question.prefix(400))
+        Answer: \(answer.prefix(400))
+        """
+
+        do {
+            let session = LanguageModelSession(instructions: coachInstructions)
+            let response = try await session.respond(to: prompt)
+            let trimmed = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        } catch {
+            AppLog.ai.info("explainSimply fallback triggered: \(error.localizedDescription, privacy: .public)")
+        }
+
+        if let fallback, !fallback.isEmpty { return fallback }
+        return "Focus on the key relationship in the answer above, then try recalling it in your own words."
+    }
+
     // MARK: - Batch (JIT — first N cards only)
 
     /// Processes up to `limit` pending cards from a deck in sequence.
