@@ -7,6 +7,11 @@ import SwiftUI
 struct RootView: View {
     @AppStorage(UserDefaultsKeys.onboardingComplete) private var onboardingComplete = false
     @AppStorage(UserDefaultsKeys.appearanceMode) private var appearanceModeRaw: Int = 0
+    /// Observed so a theme change re-renders the whole hierarchy immediately.
+    @AppStorage(UserDefaultsKeys.accentTheme) private var accentThemeRaw: Int = 0
+    @Environment(WinBackManager.self) private var winBack
+
+    @State private var showWinBackOffer = false
 
     private var preferredColorScheme: ColorScheme? {
         AppearanceMode(rawValue: appearanceModeRaw)?.colorScheme
@@ -23,6 +28,16 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: onboardingComplete)
+        .tint(AppColor.brand)
+        .id(accentThemeRaw)
         .preferredColorScheme(preferredColorScheme)
+        .onChange(of: winBack.shouldShowWinBack) { _, shouldShow in
+            if shouldShow && onboardingComplete {
+                showWinBackOffer = true
+            }
+        }
+        .sheet(isPresented: $showWinBackOffer) {
+            WinBackOfferView { showWinBackOffer = false }
+        }
     }
 }

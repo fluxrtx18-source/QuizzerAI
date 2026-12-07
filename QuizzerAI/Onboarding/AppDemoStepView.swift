@@ -15,6 +15,9 @@ struct AppDemoStepView: View {
 
     // Track which cards the user has flipped (seen the answer)
     @State private var seenAnswers: Set<Int> = []
+    /// Stored so a rapid second "Got it" tap cancels the in-flight 150 ms delay
+    /// instead of creating a second Task that double-advances the card index.
+    @State private var advanceTask: Task<Void, Never>?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -29,7 +32,6 @@ struct AppDemoStepView: View {
                         .font(.system(size: 24, weight: .black))
                         .foregroundStyle(AppColor.textPrimary)
                         .multilineTextAlignment(.center)
-                        .animation(.easeInOut(duration: 0.3), value: completed)
 
                     Text(completed
                          ? "You just studied \(cards.count) cards in seconds."
@@ -37,7 +39,6 @@ struct AppDemoStepView: View {
                         .font(.system(size: 15))
                         .foregroundStyle(AppColor.textMuted)
                         .multilineTextAlignment(.center)
-                        .animation(.easeInOut(duration: 0.3), value: completed)
                 }
                 .opacity(appeared ? 1 : 0)
                 .offset(y: appeared ? 0 : 12)
@@ -51,10 +52,18 @@ struct AppDemoStepView: View {
                         Circle()
                             .fill(cardDotColor(for: i))
                             .frame(width: 8, height: 8)
-                            .animation(.spring(response: 0.3), value: currentIndex)
-                            .animation(.spring(response: 0.3), value: seenAnswers)
+                            // Single combined key instead of two stacked .animation modifiers.
+                            // Stacking produces two separate transaction objects; when both
+                            // currentIndex and seenAnswers change in the same runloop tick
+                            // (rapid "Got it" taps), the two springs conflict and produce a
+                            // jittery fill colour transition. One modifier = one transaction.
+                            .animation(.spring(response: 0.3), value: DotAnimationKey(index: currentIndex, seenAnswers: seenAnswers))
                     }
                 }
+                // Decorative indicator — the current-card position is already conveyed
+                // by the card's accessibilityLabel. Hiding prevents VoiceOver from
+                // announcing each dot as an unlabelled image element.
+                .accessibilityHidden(true)
                 .opacity(appeared ? 1 : 0)
                 .animation(.easeOut(duration: 0.3).delay(0.1), value: appeared)
 
@@ -123,7 +132,9 @@ struct AppDemoStepView: View {
             .rotation3DEffect(.degrees(isFlipped ? 0 : -180), axis: (x: 0, y: 1, z: 0))
             .opacity(isFlipped ? 1 : 0)
         }
-        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: isFlipped)
+        // No implicit .animation modifier here — withAnimation in the tap gesture
+        // is the single driver of the flip. A redundant value-based modifier would
+        // create two concurrent spring animations and produce a jittery flip.
         .onTapGesture {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
                 isFlipped.toggle()
@@ -148,9 +159,11 @@ struct AppDemoStepView: View {
             // "Got it / Next" row — only active after flipping to see answer
             if isFlipped {
                 HStack(spacing: 14) {
-                    // "Again" — restart this card
+                    // "Again" — flip back to question so user can re-attempt recall
                     Button {
-                        advanceCard()
+                        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                            isFlipped = false
+                        }
                     } label: {
                         Label("Again", systemImage: "arrow.counterclockwise")
                             .font(.system(size: 15, weight: .medium))
@@ -191,11 +204,14 @@ struct AppDemoStepView: View {
             Button(action: onContinue) {
                 Text("See your first deck →")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AppColor.onBrand)
                     .frame(maxWidth: .infinity)
                     .frame(height: 54)
                     .background(AppColor.brand, in: Capsule())
             }
+            // The "→" arrow character is narrated as "right arrow" by VoiceOver,
+            // which is confusing. Override with a clear intent-focused label.
+            .accessibilityLabel("Continue to your first deck")
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
             .padding(.bottom, 20)
@@ -249,8 +265,13 @@ struct AppDemoStepView: View {
         withAnimation(.easeInOut(duration: 0.3)) {
             isFlipped = false
         }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
+        advanceTask?.cancel()
+        advanceTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+            } catch {
+                return  // Task cancelled — don't advance
+            }
             withAnimation(.easeInOut(duration: 0.38)) {
                 if next < cards.count {
                     currentIndex = next
@@ -322,6 +343,14 @@ private struct CardFace: View {
                 .strokeBorder(Color(hex: accentHex).opacity(isAnswer ? 0.3 : 0.15), lineWidth: 1.5)
         )
     }
+}
+
+/// Combined animation key for progress dots — collapses `currentIndex` and
+/// `seenAnswers` into a single `Equatable` value so one `.animation(value:)`
+/// modifier drives both state changes instead of two competing transactions.
+private struct DotAnimationKey: Equatable {
+    let index: Int
+    let seenAnswers: Set<Int>
 }
 
 #Preview {

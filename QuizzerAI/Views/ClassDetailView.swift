@@ -8,7 +8,7 @@ struct ClassDetailView: View {
 
     @State private var showAddDeck = false
     @State private var newDeckTitle = ""
-    @State private var createError: String?
+    @State private var createError: IdentifiableError?
     @State private var sortedDecks: [Deck] = []
     @State private var deckToDelete: Deck?
 
@@ -28,39 +28,36 @@ struct ClassDetailView: View {
         }
         .navigationTitle(studyClass.name)
         .navigationBarTitleDisplayMode(.large)
+        .navigationDestination(for: Deck.self) { deck in
+            DeckGridView(deck: deck)
+        }
         .sheet(isPresented: $showAddDeck) {
             addDeckSheet
         }
-        .alert("Couldn't Save Deck", isPresented: Binding(
-            get: { createError != nil },
-            set: { if !$0 { createError = nil } }
-        )) {
+        .alertError("Couldn't Save Deck", item: $createError) { _ in
             Button("OK", role: .cancel) { createError = nil }
-        } message: {
-            Text(createError ?? "")
         }
+        // iOS 26 removed .confirmationDialog(item:) — migrated to isPresented:presenting:.
         .confirmationDialog(
             "Delete Deck",
-            isPresented: Binding(
-                get: { deckToDelete != nil },
-                set: { if !$0 { deckToDelete = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
+            isPresented: Binding(get: { deckToDelete != nil }, set: { if !$0 { deckToDelete = nil } }),
+            titleVisibility: .visible,
+            presenting: deckToDelete
+        ) { deck in
             Button("Delete", role: .destructive) {
-                if let d = deckToDelete {
-                    modelContext.delete(d)
-                    do { try modelContext.save() } catch { createError = error.localizedDescription }
-                    deckToDelete = nil
-                }
+                modelContext.delete(deck)
+                do { try modelContext.save() } catch { createError = IdentifiableError(message: error.localizedDescription) }
+                deckToDelete = nil
             }
             Button("Cancel", role: .cancel) { deckToDelete = nil }
-        } message: {
-            if let d = deckToDelete {
-                Text("This will permanently delete \"\(d.title)\" and all its flashcards.")
-            }
+        } message: { deck in
+            Text("This will permanently delete \"\(deck.title)\" and all its flashcards.")
         }
-        .onChange(of: studyClass.decks.count, initial: true) { _, _ in
+        // Observe the full array (not just .count) so that property changes on
+        // existing decks — such as a title rename or card-count update — also
+        // trigger a re-sort. Observing .count alone misses mutations that don't
+        // change the number of decks but do affect sort order or display data.
+        .onChange(of: studyClass.decks, initial: true) { _, _ in
             sortedDecks = studyClass.decks.sorted { $0.createdAt < $1.createdAt }
         }
     }
@@ -69,9 +66,7 @@ struct ClassDetailView: View {
         ScrollView {
             LazyVStack(spacing: 14) {
                 ForEach(sortedDecks) { deck in
-                    NavigationLink {
-                        DeckGridView(deck: deck)
-                    } label: {
+                    NavigationLink(value: deck) {
                         DeckRowCard(deck: deck)
                     }
                     .buttonStyle(.plain)
@@ -94,7 +89,7 @@ struct ClassDetailView: View {
         VStack(spacing: 14) {
             Image(systemName: "rectangle.stack.fill")
                 .font(.system(size: 48))
-                .foregroundStyle(Color("AccentPurple").opacity(0.4))
+                .foregroundStyle(AppColor.brand.opacity(0.4))
             Text("No decks yet")
                 .font(.title3.weight(.semibold))
             Text("Add a deck, then scan your notes to build flashcards.")
@@ -112,15 +107,15 @@ struct ClassDetailView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.callout.weight(.bold))
                 Text("New Deck")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
             }
             .padding(.horizontal, 28)
             .frame(height: 52)
-            .background(Color("AccentPurple"), in: Capsule())
-            .foregroundStyle(.white)
-            .shadow(color: Color("AccentPurple").opacity(0.4), radius: 12, y: 4)
+            .background(AppColor.brand, in: Capsule())
+            .foregroundStyle(AppColor.onBrand)
+            .shadow(color: AppColor.brand.opacity(0.4), radius: 12, y: 4)
         }
         .padding(.bottom, 32)
     }
@@ -151,15 +146,17 @@ struct ClassDetailView: View {
 
     private func createDeck() {
         let deck = Deck(title: newDeckTitle.trimmingCharacters(in: .whitespaces))
+        // Setting deck.studyClass automatically updates studyClass.decks via SwiftData's
+        // inverse relationship — the explicit append is redundant and causes a second
+        // dirty-write on studyClass for the same relationship mutation.
         deck.studyClass = studyClass
-        studyClass.decks.append(deck)
         modelContext.insert(deck)
         do {
             try modelContext.save()
             newDeckTitle = ""
             showAddDeck = false
         } catch {
-            createError = error.localizedDescription
+            createError = IdentifiableError(message: error.localizedDescription)
         }
     }
 }
@@ -170,16 +167,18 @@ private struct DeckRowCard: View {
     let deck: Deck
 
     var body: some View {
-        // Cache counts once — avoids 4 separate O(n) filter passes per render.
-        let pending = deck.pendingCount
-        let active = deck.activeCount
-        let total = deck.flashcards.count
+        // Single-pass: flashcardCounts iterates flashcards once for all three values.
+        // Calling pendingCount + activeCount + flashcards.count separately costs O(3n).
+        let counts = deck.flashcardCounts
+        let pending = counts.pending
+        let active  = counts.active
+        let total   = counts.total
         let progress = total > 0 ? Double(active) / Double(total) : 0
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(deck.title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer()
                 if pending > 0 {
@@ -194,7 +193,8 @@ private struct DeckRowCard: View {
 
             HStack(spacing: 6) {
                 ProgressView(value: progress)
-                    .tint(Color("AccentPurple"))
+                    .tint(AppColor.brand)
+                    .accessibilityLabel("\(active) of \(total) cards active")
                 Text("\(active)/\(total)")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)

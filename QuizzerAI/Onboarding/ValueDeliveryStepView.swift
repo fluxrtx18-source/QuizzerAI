@@ -6,75 +6,14 @@ import SwiftUI
 struct ValueDeliveryStepView: View {
     var onContinue: () -> Void
 
-    @State private var phase: Phase = .processing
     @State private var appeared = false
 
     private let cards = DemoFlashcards.cards
-
-    enum Phase { case processing, revealed }
+    private let shareText = "I just created flashcards in seconds with QuizzerAI! Scan any page and start studying instantly. 📚"
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Color(UIColor.systemBackground).ignoresSafeArea()
-
-            switch phase {
-            case .processing:
-                processingView
-                    .transition(.opacity)
-            case .revealed:
-                revealedView
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .bottom).combined(with: .opacity),
-                        removal: .opacity
-                    ))
-            }
-        }
-        .animation(.easeInOut(duration: 0.5), value: phase)
-        .onAppear {
-            appeared = true
-            // Auto-advance to revealed after a brief processing pause
-            Task {
-                try? await Task.sleep(for: .seconds(1.8))
-                withAnimation { phase = .revealed }
-            }
-        }
-    }
-
-    // MARK: - Processing
-
-    private var processingView: some View {
-        VStack(spacing: 28) {
-            Spacer()
-
-            // Animated sparkle icon
-            ZStack {
-                Circle()
-                    .fill(AppColor.brand.opacity(0.08))
-                    .frame(width: 120, height: 120)
-                ProgressView()
-                    .scaleEffect(1.6)
-                    .tint(AppColor.brand)
-            }
-
-            VStack(spacing: 8) {
-                Text("Building your first deck…")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(AppColor.textPrimary)
-                Text("Organising your cards")
-                    .font(.system(size: 15))
-                    .foregroundStyle(AppColor.textMuted)
-            }
-
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - Revealed
-
-    private var revealedView: some View {
-        ZStack(alignment: .bottom) {
-            ScrollView(showsIndicators: false) {
+            ScrollView {
                 VStack(spacing: 0) {
                     Spacer().frame(height: 52)
 
@@ -97,9 +36,8 @@ struct ValueDeliveryStepView: View {
 
                     // ── Deck preview ───────────────────────────────
                     VStack(spacing: 12) {
-                        ForEach(Array(cards.enumerated()), id: \.element.id) { idx, card in
-                            DeckPreviewRow(card: card, index: idx + 1)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        ForEach(cards.indices, id: \.self) { idx in
+                            DeckPreviewRow(card: cards[idx], index: idx + 1)
                         }
                     }
                     .padding(.horizontal, 20)
@@ -109,21 +47,47 @@ struct ValueDeliveryStepView: View {
                     // ── Stats strip ────────────────────────────────
                     statsStrip
 
+                    Spacer().frame(height: 16)
+
+                    // ── Share button (viral moment) ────────────────
+                    // ShareLink (iOS 16+) replaces the UIActivityViewController wrapper
+                    // — fixes iPad crash caused by missing popoverPresentationController
+                    // sourceView on the old UIViewControllerRepresentable approach.
+                    ShareLink(item: shareText) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Share with a friend")
+                                .font(.system(size: 14, weight: .medium))
+                        }
+                        .foregroundStyle(AppColor.brand)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background(AppColor.brand.opacity(0.08), in: Capsule())
+                    }
+
                     Spacer().frame(height: 120)
                 }
             }
+            .scrollIndicators(.hidden)
 
             // ── CTA ────────────────────────────────────────────────
+            // "Keep my deck" was misleading — the deck shown is a demo preview,
+            // not a real deck the user created. "Unlock your deck" is honest:
+            // subscribing unlocks this content (sunk-cost framing without lying).
             VStack(spacing: 0) {
                 Divider().opacity(0.4)
                 Button(action: onContinue) {
                     HStack(spacing: 8) {
-                        Text("Keep my deck")
+                        Text("Unlock your deck")
                             .font(.system(size: 17, weight: .semibold))
                         Text("→")
                             .font(.system(size: 17, weight: .semibold))
+                            // Arrow is decorative — suppress so VoiceOver does not
+                            // read "right arrow" between the button label and "button".
+                            .accessibilityHidden(true)
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AppColor.onBrand)
                     .frame(maxWidth: .infinity)
                     .frame(height: 54)
                     .background(AppColor.brand, in: Capsule())
@@ -191,6 +155,7 @@ private struct DeckPreviewRow: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 12))
                 .foregroundStyle(AppColor.textMuted)
+                .accessibilityHidden(true) // decorative — question text is the semantic content
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -203,6 +168,12 @@ private struct DeckPreviewRow: View {
             RoundedRectangle(cornerRadius: 14)
                 .strokeBorder(AppColor.separator, lineWidth: 1)
         )
+        // Combine child elements into a single accessible unit.
+        // Without this, VoiceOver visits the number badge, subject label, and
+        // question separately — three swipes to read one card preview row.
+        // Combined, it reads: "Card 1, Physics: What is Newton's First Law?"
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Card \(index), \(card.subject): \(card.question)")
     }
 }
 
@@ -224,6 +195,7 @@ private struct StatPill: View {
         .frame(maxWidth: .infinity)
     }
 }
+
 
 #Preview {
     ValueDeliveryStepView(onContinue: {})

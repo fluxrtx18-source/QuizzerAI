@@ -9,6 +9,13 @@ struct CameraPermissionPrimingView: View {
 
     @State private var appeared = false
     @State private var isRequesting = false
+    /// Retained so the task can be cancelled if the view disappears (e.g. user
+    /// taps "Not now") before `requestAccess` resolves — prevents a stale
+    /// `onContinue()` call arriving after the view has already moved on.
+    @State private var permissionTask: Task<Void, Never>?
+    /// `true` when the user denied camera access — shows an alert with a Settings
+    /// deep-link instead of silently advancing onboarding without camera permission.
+    @State private var showDeniedAlert = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -36,7 +43,7 @@ struct CameraPermissionPrimingView: View {
                 Spacer().frame(height: 32)
 
                 // ── Headline ──────────────────────────────────────────
-                Text("Allow camera access")
+                Text("Scan any page\nin seconds")
                     .font(.system(size: 26, weight: .black))
                     .foregroundStyle(AppColor.textPrimary)
                     .multilineTextAlignment(.center)
@@ -46,7 +53,7 @@ struct CameraPermissionPrimingView: View {
 
                 Spacer().frame(height: 12)
 
-                Text("QuizzerAI uses your camera to scan pages into flashcards. Nothing is ever sent to the cloud.")
+                Text("Point your camera at any textbook or notes and get flashcards instantly — nothing ever leaves your device.")
                     .font(.system(size: 16))
                     .foregroundStyle(AppColor.textMuted)
                     .multilineTextAlignment(.center)
@@ -75,11 +82,19 @@ struct CameraPermissionPrimingView: View {
                 // Primary — triggers system dialog
                 Button {
                     isRequesting = true
-                    Task {
-                        _ = await AVCaptureDevice.requestAccess(for: .video)
+                    permissionTask = Task {
+                        let granted = await AVCaptureDevice.requestAccess(for: .video)
+                        guard !Task.isCancelled else { return }
                         await MainActor.run {
                             isRequesting = false
-                            onContinue()
+                            if granted {
+                                onContinue()
+                            } else {
+                                // User denied — show alert with Settings link.
+                                // Do NOT call onContinue: advancing without camera access
+                                // silently blocks the core scan feature with no explanation.
+                                showDeniedAlert = true
+                            }
                         }
                     }
                 } label: {
@@ -89,7 +104,7 @@ struct CameraPermissionPrimingView: View {
                         } else {
                             Text("Enable Camera")
                                 .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(AppColor.onBrand)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -110,6 +125,24 @@ struct CameraPermissionPrimingView: View {
             .animation(.easeOut(duration: 0.35).delay(0.4), value: appeared)
         }
         .onAppear { appeared = true }
+        .onDisappear {
+            permissionTask?.cancel()
+            permissionTask = nil
+        }
+        .alert("Camera Access Required", isPresented: $showDeniedAlert) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("Continue Anyway", role: .cancel) {
+                // Allow the user to proceed — they can grant permission later
+                // from the in-app settings or when the scanner is first opened.
+                onContinue()
+            }
+        } message: {
+            Text("QuizzerAI needs camera access to scan pages into flashcards. Enable it in Settings → QuizzerAI → Camera.")
+        }
     }
 }
 

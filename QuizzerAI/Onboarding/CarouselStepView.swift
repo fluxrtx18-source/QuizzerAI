@@ -7,7 +7,11 @@ struct CarouselStepView: View {
 
     @State private var currentPage = 0
     @State private var appeared = false
-    @State private var userSwiped = false
+    // userSwiped removed — user-swipe detection now happens inside .task via page
+    // comparison. The old onChange(of: currentPage) → userSwiped = true pattern
+    // fired for programmatic page changes too, permanently breaking the auto-advance
+    // loop after its very first cycle (onChange fires → userSwiped = true →
+    // `guard !userSwiped` breaks on next iteration → carousel freezes on page 1).
 
     private let cards = FeatureCard.all
     private let autoAdvanceInterval: Duration = .seconds(3.5)
@@ -37,12 +41,11 @@ struct CarouselStepView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .frame(height: 320)
+                .animation(.easeInOut(duration: 0.4), value: currentPage)
                 .opacity(appeared ? 1 : 0)
                 .animation(.easeOut(duration: 0.4).delay(0.2), value: appeared)
-                .onChange(of: currentPage) { _, _ in
-                    // Pause auto-advance once the user manually swipes
-                    userSwiped = true
-                }
+                // onChange removed — user swipe detection is handled inside .task
+                // via expectedPage comparison (see below) to avoid false positives.
 
                 // Page dots
                 HStack(spacing: 8) {
@@ -61,7 +64,7 @@ struct CarouselStepView: View {
                 Button(action: onContinue) {
                     Text("Continue")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AppColor.onBrand)
                         .frame(maxWidth: .infinity)
                         .frame(height: 54)
                         .background(AppColor.brand, in: Capsule())
@@ -73,16 +76,20 @@ struct CarouselStepView: View {
             }
         }
         .task {
-            // Set appeared immediately to trigger entrance animations.
             appeared = true
-            // Auto-advance loop — .task cancels automatically when the view disappears,
-            // eliminating the Timer leak that the old onAppear/onDisappear pattern had.
+            // Auto-advance loop. Detects user swipes by comparing `currentPage`
+            // before and after sleep: if it changed during the interval, the user
+            // manually swiped — stop auto-advancing. This avoids the `userSwiped`
+            // flag pattern, which failed because onChange fired for programmatic
+            // page changes too, setting userSwiped = true on the first cycle.
+            var expectedPage = currentPage
             while !Task.isCancelled {
                 try? await Task.sleep(for: autoAdvanceInterval)
-                guard !Task.isCancelled, !userSwiped else { break }
-                withAnimation(.easeInOut(duration: 0.4)) {
-                    currentPage = (currentPage + 1) % cards.count
-                }
+                guard !Task.isCancelled else { break }
+                // User swiped during the sleep interval — stop looping
+                guard currentPage == expectedPage else { break }
+                currentPage = (currentPage + 1) % cards.count
+                expectedPage = currentPage
             }
         }
     }
@@ -91,9 +98,13 @@ struct CarouselStepView: View {
 
     private var mascotHeader: some View {
         HStack(alignment: .top, spacing: 12) {
-            // Small mascot avatar (matched geometry from welcome)
+            // Small mascot avatar — destination of the matchedGeometryEffect whose
+            // source is the large hero mascot in WelcomeStepView. Exactly one view
+            // in a matched-geometry pair must be isSource: false (the destination);
+            // having both sides default to isSource: true causes SwiftUI to log
+            // "Multiple inserted views with same ID" and can crash the animation.
             MascotView(size: 52, isAvatar: true)
-                .matchedGeometryEffect(id: "mascot", in: namespace)
+                .matchedGeometryEffect(id: "mascot", in: namespace, isSource: false)
 
             // Speech bubble
             Text("Take a picture of any page and I'll turn it into flashcards!")

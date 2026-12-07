@@ -3,29 +3,42 @@ import SwiftData
 import PhotosUI
 import os
 
-// MARK: - Scan Mode
-
-enum ScanMode: String, CaseIterable {
-    case single = "Single Page"
-    case multi  = "Multi Page"
-}
-
 // MARK: - Main View
 
 struct ScanHomeView: View {
+
+    // MARK: - Active sheet
+
+    /// Single source-of-truth for sheet presentation. Replaces four separate
+    /// Bool flags that caused undefined behaviour on iOS 16+ when two became
+    /// true simultaneously (only the outermost .sheet modifier fired reliably).
+    private enum ActiveSheet: Identifiable {
+        case scanner, history, paywall, scanPacks
+        var id: Self { self }
+    }
+
+    // MARK: - Properties
+
+    /// Driven by `MainTabView.selectedTab == .scan`. When `false`, the camera
+    /// session is paused to save battery. Defaults to `true` so the view works
+    /// correctly when instantiated outside of a `TabView` (previews, tests).
+    ///
+    /// iOS 18's new `Tab` API keeps all tab content views in the hierarchy
+    /// simultaneously, so `.onDisappear` is never called on a tab switch —
+    /// we drive camera state from this binding instead.
+    var isTabActive: Bool = true
+
     @Environment(\.modelContext) private var modelContext
-    @EnvironmentObject private var store: StoreManager
+    @Environment(StoreManager.self) private var store
     @Query(sort: \Deck.createdAt, order: .reverse) private var decks: [Deck]
 
-    @State private var scanMode: ScanMode   = .single
-    @State private var isFlashOn: Bool      = false
-    @State private var showScanner: Bool    = false
-    @State private var showDeckPicker: Bool = false
-    @State private var targetDeck: Deck?    = nil
-    @State private var showHistory: Bool    = false
-    @State private var showPaywall: Bool    = false
+    @State private var isFlashOn: Bool               = false
+    @State private var activeSheet: ActiveSheet?     = nil
+    @State private var showDeckPicker: Bool          = false
+    @State private var targetDeck: Deck?             = nil
     @State private var galleryItem: PhotosPickerItem? = nil
-    @State private var isCameraActive: Bool = true
+    @State private var isCameraActive: Bool          = true
+    @State private var scanError: IdentifiableError? = nil
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -39,6 +52,9 @@ struct ScanHomeView: View {
                 // ── Trial / promo banner ───────────────────────────
                 trialBanner
 
+                // ── Free-card counter (hidden for Pro users) ──────
+                freeCardCounter
+
                 // ── Top bar ───────────────────────────────────────
                 topBar
                     .padding(.horizontal, 20)
@@ -48,14 +64,13 @@ struct ScanHomeView: View {
                 Spacer()
 
                 // ── Center CTA ────────────────────────────────────
-                centerPrompt
-                    .onTapGesture { triggerScan() }
+                Button(action: triggerScan) {
+                    centerPrompt
+                }
+                .accessibilityLabel("Scan page")
+                .accessibilityHint("Opens the scanner to capture a flashcard")
 
                 Spacer()
-
-                // ── Mode selector ─────────────────────────────────
-                modePicker
-                    .padding(.bottom, 22)
 
                 // ── Camera controls ───────────────────────────────
                 cameraControls
@@ -63,53 +78,130 @@ struct ScanHomeView: View {
                     .padding(.bottom, 20)
             }
         }
-        .sheet(isPresented: $showScanner) {
-            scannerSheet
-        }
-        .sheet(isPresented: $showHistory) {
-            HistorySheet()
-        }
-        .sheet(isPresented: $showPaywall) {
-            PaywallView { showPaywall = false }
-        }
-        .onChange(of: galleryItem) { _, item in
-            guard let item else { return }
-            Task { @MainActor in
-                // Free-tier gate: check before inserting to avoid orphaned failed cards
-                guard store.canCreateCard else {
-                    showPaywall = true
-                    galleryItem = nil
-                    return
-                }
-                guard let data = try? await item.loadTransferable(type: Data.self) else {
-                    galleryItem = nil
-                    return
-                }
-                let card = Flashcard(rawPhotoData: data)
-                card.deck = targetDeck ?? decks.first
-                modelContext.insert(card)
-                do {
-                    try modelContext.save()
-                } catch {
-                    AppLog.ui.warning("Gallery import save failed: \(error.localizedDescription, privacy: .public)")
-                    card.state = .failed
-                    galleryItem = nil
-                    return
-                }
-                // Consume AFTER successful save so the counter stays in sync with
-                // persisted cards. If save fails above, no free card is wasted.
-                store.consumeFreeCard()
-                await AIEngine.shared.process(card: card, in: modelContext, store: store)
-                galleryItem = nil
+        // Single sheet modifier: consolidates 4 previous Bool-driven sheets.
+        // SwiftUI supports only one active sheet per view; multiple .sheet modifiers
+        // on the same view produce undefined behaviour when more than one flag is true.
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .scanner:   scannerSheet
+            case .history:   HistorySheet()
+            case .paywall:   PaywallRouter { activeSheet = nil }
+            case .scanPacks: ScanPackSheet { activeSheet = nil }
+                                 .presentationDetents([.medium, .large])
             }
         }
-        .onAppear { isCameraActive = true }
+        // .task(id: galleryItem) replaces .onChange + unstructured Task:
+        // the modifier automatically cancels on view disappear or id change,
+        // giving structured concurrency without a stored task property.
+        .task(id: galleryItem) {
+            guard let item = galleryItem else { return }
+            // Free-tier gate: request a slot before inserting to avoid orphaned
+            // failed cards. `requestScanSlot()` is the single enforcement point —
+            // it checks canCreateCard and throws StoreError.scanLimitReached when
+            // the quota is exhausted, so this site cannot silently skip the check.
+            let slot: ScanToken
+            do {
+                slot = try store.requestScanSlot()
+            } catch StoreError.scanLimitReached {
+                activeSheet = .paywall
+                galleryItem = nil
+                return
+            } catch {
+                // Unexpected error from requestScanSlot — treat as limit reached
+                // rather than silently proceeding without a valid slot.
+                activeSheet = .paywall
+                galleryItem = nil
+                return
+            }
+            // Separate CancellationError (task cancelled mid-transfer — user switched
+            // tabs) from a genuine load failure. `try?` would collapse both to nil and
+            // show a misleading "Couldn't load" error for a normal cancellation.
+            let data: Data
+            do {
+                guard let loaded = try await item.loadTransferable(type: Data.self) else {
+                    galleryItem = nil
+                    scanError = IdentifiableError(message: "Couldn't load this image. Please try a different photo.")
+                    return
+                }
+                data = loaded
+            } catch is CancellationError {
+                // Task was cancelled (e.g. tab switch) — no error to show.
+                // The slot token is dropped here without calling consumeSlot() —
+                // no quota is debited since no card was persisted.
+                galleryItem = nil
+                return
+            } catch {
+                galleryItem = nil
+                scanError = IdentifiableError(message: "Couldn't load this image. Please try a different photo.")
+                return
+            }
+
+            // File-size guard: 48 MP ProRAW / HEIF images can exceed 80 MB when
+            // decoded to a UIImage pixel buffer (~195 MB for 48 MP at 4 bytes/px).
+            // On A12/A13 devices (3 GB RAM, ~1.5 GB available) this single decode
+            // can trigger a jetsam OOM kill before Vision OCR even starts.
+            // 25 MB raw bytes ≈ 6–8 MP JPEG — more than sufficient OCR resolution.
+            // Users with larger images should export as JPEG from Photos first.
+            let maxImportBytes = 25 * 1_024 * 1_024   // 25 MB
+            guard data.count <= maxImportBytes else {
+                galleryItem = nil
+                scanError = IdentifiableError(
+                    message: "This image is too large to import (\(data.count / (1_024 * 1_024)) MB). Please export it as a JPEG from Photos and try again."
+                )
+                return
+            }
+
+            let card = Flashcard(rawPhotoData: data)
+            card.deck = targetDeck ?? decks.first
+            modelContext.insert(card)
+            do {
+                try modelContext.save()
+            } catch {
+                AppLog.ui.warning("Gallery import save failed: \(error.localizedDescription, privacy: .public)")
+                // Remove the pending-insert card from the context so it does
+                // not linger as an orphaned object in future @Query results.
+                // The slot token is dropped here without calling consumeSlot() —
+                // no quota is debited since the card was never persisted.
+                modelContext.delete(card)
+                galleryItem = nil
+                return
+            }
+            // Debit the free-card counter AFTER successful save so the counter
+            // stays in sync with persisted cards. Passing the token (vs. calling
+            // consumeFreeCard directly) ties the debit to this specific gate pass.
+            store.consumeSlot(slot)
+            // Guard cancellation before dispatching AI work: if the view disappeared
+            // between save() and here, the .task modifier has already cancelled this
+            // structured task. Without the guard, extractAndApply() still launches,
+            // consumes CPU/GPU for 3–8 s, and writes back to a logically dead context.
+            guard !Task.isCancelled else { return }
+            await AIEngine.shared.process(card: card, in: modelContext, store: store)
+            galleryItem = nil
+        }
+        // Pause camera when the scanner sheet takes exclusive camera access.
+        // Only .scanner requires hardware exclusion — history/paywall/scanPacks
+        // sheets do not use the camera, so they leave isCameraActive unchanged.
+        .onChange(of: activeSheet) { _, sheet in
+            isCameraActive = (sheet != .scanner) && isTabActive
+        }
+        // Drive camera state from the parent's tab selection.
+        // `initial: true` fires on first render — replaces the old `.onAppear`.
+        // When `isTabActive` becomes false (user switches tab), camera pauses
+        // immediately without relying on `.onDisappear`, which iOS 18's Tab API
+        // does not call during tab switches.
+        .onChange(of: isTabActive, initial: true) { _, active in
+            isCameraActive = active && (activeSheet != .scanner)
+        }
+        // Fallback for non-Tab presentations (e.g. pushed into a NavigationStack).
         .onDisappear { isCameraActive = false }
+        .alertError("Image Load Failed", item: $scanError) { _ in
+            Button("OK", role: .cancel) { scanError = nil }
+        }
         .confirmationDialog("Choose a deck to scan into", isPresented: $showDeckPicker, titleVisibility: .visible) {
             ForEach(decks) { deck in
                 Button(deck.title) {
                     targetDeck = deck
-                    showScanner = true
+                    activeSheet = .scanner
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -121,26 +213,23 @@ struct ScanHomeView: View {
     private var trialBanner: some View {
         Group {
             if !store.isPro {
-                Button { showPaywall = true } label: {
+                Button { activeSheet = .paywall } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "bolt.fill")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.caption2.weight(.bold))
                         Text("Upgrade to QuizzerAI Pro")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                         Spacer()
                         Text("See plans →")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    .background(
-                        LinearGradient(
-                            colors: [Color(hex: "#FF6B6B"), Color(hex: "#FF4B8B")],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
+                    .background(.ultraThinMaterial)
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(Color.white.opacity(0.18)).frame(height: 1)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Upgrade to QuizzerAI Pro")
@@ -149,12 +238,27 @@ struct ScanHomeView: View {
         }
     }
 
+    // MARK: - Free Card Counter
+
+    @ViewBuilder
+    private var freeCardCounter: some View {
+        if !store.isPro {
+            FreeCardCounter(
+                freeRemaining: store.freeCardsRemaining,
+                bonusScansRemaining: store.bonusScansRemaining,
+                freeCardLimit: StoreManager.freeCardLimit,
+                onOpenScanPacks: { activeSheet = .scanPacks },
+                onOpenPaywall: { activeSheet = .paywall }
+            )
+        }
+    }
+
     // MARK: - Top Bar
 
     private var topBar: some View {
         HStack {
             // History button
-            Button { showHistory = true } label: {
+            Button { activeSheet = .history } label: {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.system(size: 22, weight: .regular))
                     .foregroundStyle(.white)
@@ -166,12 +270,12 @@ struct ScanHomeView: View {
             Spacer()
 
             // Pro badge — opens paywall for free users; inert for Pro users (M-19)
-            Button { if !store.isPro { showPaywall = true } } label: {
+            Button { if !store.isPro { activeSheet = .paywall } } label: {
                 HStack(spacing: 6) {
                     Text("📒")
-                        .font(.system(size: 16))
+                        .font(.callout)
                     Text("Pro")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                 }
                 .padding(.horizontal, 14)
@@ -179,10 +283,10 @@ struct ScanHomeView: View {
                 .background(
                     Capsule()
                         .fill(Color.white.opacity(0.12))
-                        .overlay(
+                        .overlay {
                             Capsule()
                                 .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-                        )
+                        }
                 )
             }
             .buttonStyle(.plain)
@@ -196,7 +300,7 @@ struct ScanHomeView: View {
     private var centerPrompt: some View {
         VStack(spacing: 22) {
             Text("Scan a page to create flashcards")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.headline)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
 
@@ -213,33 +317,6 @@ struct ScanHomeView: View {
             }
         }
         .padding(.horizontal, 40)
-    }
-
-    // MARK: - Mode Picker
-
-    private var modePicker: some View {
-        HStack(spacing: 0) {
-            ForEach(ScanMode.allCases, id: \.self) { mode in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        scanMode = mode
-                    }
-                } label: {
-                    Text(mode.rawValue)
-                        .font(.system(
-                            size: 14,
-                            weight: scanMode == mode ? .bold : .regular
-                        ))
-                        .foregroundStyle(
-                            scanMode == mode
-                                ? .white
-                                : Color.white.opacity(0.38)
-                        )
-                        .frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .frame(maxWidth: 300)
     }
 
     // MARK: - Camera Controls
@@ -276,32 +353,15 @@ struct ScanHomeView: View {
 
             Spacer()
 
-            // Chat / feedback (right side icons)
-            HStack(spacing: 16) {
-                // Support chat — opens mailto link
-                Button {
-                    if let url = URL(string: "mailto:support@quizzerai.app") {
-                        UIApplication.shared.open(url)
-                    }
-                } label: {
-                    Image(systemName: "message.fill")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Contact support")
-                .accessibilityHint("Opens email to support@quizzerai.app")
-
-                // Gallery picker — import image from Photos library
-                PhotosPicker(selection: $galleryItem, matching: .images) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Import from Photos")
-                .accessibilityHint("Choose an image from your photo library to create a flashcard")
+            // Gallery picker — import image from Photos library
+            PhotosPicker(selection: $galleryItem, matching: .images) {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
             }
+            .accessibilityLabel("Import from Photos")
+            .accessibilityHint("Choose an image from your photo library to create a flashcard")
         }
     }
 
@@ -310,9 +370,9 @@ struct ScanHomeView: View {
     @ViewBuilder
     private var scannerSheet: some View {
         if let deck = targetDeck {
-            DocumentScannerView(deck: deck)
+            DocumentScannerView(deck: deck, onLimitHit: { activeSheet = .paywall })
         } else if let first = decks.first {
-            DocumentScannerView(deck: first)
+            DocumentScannerView(deck: first, onLimitHit: { activeSheet = .paywall })
         } else {
             // No decks yet — show inline message
             VStack(spacing: 20) {
@@ -336,13 +396,119 @@ struct ScanHomeView: View {
 
     private func triggerScan() {
         if decks.isEmpty {
-            showScanner = true          // shows "no deck" message
+            // Auto-create a default class + deck so the user can start scanning immediately.
+            // This eliminates the "Create a deck first" dead end for new users.
+            let defaultClass = StudyClass(name: "My Notes")
+            let defaultDeck = Deck(title: "General")
+            defaultDeck.studyClass = defaultClass
+            modelContext.insert(defaultClass)
+            modelContext.insert(defaultDeck)
+            do {
+                try modelContext.save()
+            } catch {
+                AppLog.ui.warning("Auto-create default deck failed: \(error.localizedDescription, privacy: .public)")
+            }
+            targetDeck = defaultDeck
+            activeSheet = .scanner
         } else if decks.count == 1 {
             targetDeck = decks.first
-            showScanner = true
+            activeSheet = .scanner
         } else {
             showDeckPicker = true       // let user pick which deck
         }
+    }
+}
+
+// MARK: - Free Card Counter
+
+/// Shows remaining free-scan count, progress ring, and "Buy more"/"Upgrade" buttons.
+///
+/// Extracted from `ScanHomeView.freeCardCounter` so SwiftUI can diff the three
+/// Int inputs independently of `ScanHomeView`'s camera and sheet state — the strip
+/// will not re-render when, say, `isFlashOn` changes but scan counts haven't.
+///
+/// The parent `freeCardCounter` computed var retains the `!store.isPro` guard so
+/// this struct always renders (no conditional inside) and SwiftUI identity is stable.
+private struct FreeCardCounter: View {
+    let freeRemaining: Int
+    let bonusScansRemaining: Int
+    let freeCardLimit: Int
+    let onOpenScanPacks: () -> Void
+    let onOpenPaywall: () -> Void
+
+    var body: some View {
+        let total = freeCardLimit
+        let freeProgress = Double(total - freeRemaining) / Double(total)
+        let hasBonus = bonusScansRemaining > 0
+        let isLow  = freeRemaining <= 2 && !hasBonus
+        let isZero = freeRemaining == 0 && !hasBonus
+
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                // Mini progress ring — decorative; the adjacent text label conveys
+                // the count, so the ring adds no semantic value for VoiceOver users.
+                ZStack {
+                    Circle()
+                        .stroke(Color.white.opacity(0.2), lineWidth: 3)
+                    Circle()
+                        .trim(from: 0, to: freeProgress)
+                        .stroke(
+                            isZero ? Color(hex: "#FF6B6B") : (isLow ? Color(hex: "#F59E0B") : Color.white),
+                            style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: 22, height: 22)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isZero
+                         ? "No free scans left"
+                         : "\(freeRemaining) of \(total) free scans remaining")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isZero ? Color(hex: "#FF6B6B") : (isLow ? Color(hex: "#F59E0B") : .white))
+
+                    if hasBonus {
+                        Text("+ \(bonusScansRemaining) bonus scans")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color(hex: "#10B981"))
+                    }
+                }
+
+                Spacer()
+
+                if isLow || isZero {
+                    // Two action buttons when running low.
+                    // Both are explicit `Button(action:)` calls — no outer tap gesture
+                    // that could fire concurrently and cause double-navigation.
+                    HStack(spacing: 6) {
+                        Button(action: onOpenScanPacks) {
+                            Text("Buy more")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(Color(hex: "#10B981")))
+                        }
+                        Button(action: onOpenPaywall) {
+                            Text("Upgrade")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule().fill(isZero ? Color(hex: "#FF6B6B") : Color(hex: "#F59E0B"))
+                                )
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
     }
 }
 

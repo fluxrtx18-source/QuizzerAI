@@ -1,179 +1,212 @@
 import SwiftUI
 
-/// Pure-SwiftUI robot mascot with a wizard hat.
-/// size controls the overall bounding box.
+/// Nori — QuizzerAI's Spatial Glass Bot mascot (iOS 26 / iPadOS 26).
+///
+/// Ceramic-glass pebble chassis, deep obsidian visor, glowing theme-adaptive eyes,
+/// and floating camera viewfinder brackets above the head. Respects Reduce Motion.
 struct MascotView: View {
     var size: CGFloat = 120
-    /// When true, renders a smaller avatar version (used in speech-bubble rows)
+    /// When true, renders a compact avatar without floating animation.
     var isAvatar: Bool = false
 
-    private var headW: CGFloat  { size * 0.72 }
-    private var headH: CGFloat  { size * 0.60 }
-    private var eyeD:  CGFloat  { size * 0.165 }
-    private var hatH:  CGFloat  { size * 0.52 }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isFloating = false
+    @State private var isBlinking = false
+
+    private var glowColors: [Color] {
+        switch AppTheme.current {
+        case .solarAmber:
+            return [Color(hex: "#FBBF24"), Color(hex: "#F59E0B")]
+        case .pureGlass, .deepOcean, .signalLime:
+            return [Color(hex: "#2DD4BF"), Color(hex: "#A3E635")]
+        }
+    }
+
+    private var haloAccent: Color {
+        switch AppTheme.current {
+        case .solarAmber: Color(hex: "#F59E0B")
+        case .signalLime: Color(hex: "#A3E635")
+        case .pureGlass, .deepOcean: Color(hex: "#14B8A6")
+        }
+    }
 
     var body: some View {
-        ZStack(alignment: .center) {
-            // ── Sparkles (welcome screen only) ────────────────────────
+        let s = size
+        ZStack {
+            // Soft ambient floor shadow
             if !isAvatar {
-                SparkleField(size: size)
+                Ellipse()
+                    .fill(haloAccent.opacity(0.24))
+                    .frame(width: s * 0.56, height: s * 0.09)
+                    .blur(radius: s * 0.03)
+                    .offset(y: s * 0.43)
             }
 
-            VStack(spacing: 0) {
-                // ── Wizard hat ────────────────────────────────────────
-                WizardHat(width: headW * 0.9, height: hatH)
+            VStack(spacing: s * 0.035) {
+                // Floating camera viewfinder halo above head
+                ViewfinderHalo(width: s * 0.50, height: s * 0.11, accent: haloAccent)
 
-                // ── Head ─────────────────────────────────────────────
+                // Ceramic-glass pebble body + acoustic pods + obsidian visor
                 ZStack {
-                    RoundedRectangle(cornerRadius: size * 0.13)
-                        .fill(Color(hex: "#1A1A2E"))
-                        .frame(width: headW, height: headH)
-
-                    // ear bolts
-                    HStack(spacing: headW * 0.92) {
-                        Circle()
-                            .fill(Color(hex: "#2E2E4E"))
-                            .frame(width: size * 0.09, height: size * 0.09)
+                    // Side acoustic pods
+                    HStack(spacing: s * 0.66) {
+                        Capsule()
+                            .fill(Color(hex: "#94A3B8"))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.6), lineWidth: 1))
+                            .frame(width: s * 0.065, height: s * 0.19)
+                        Capsule()
+                            .fill(Color(hex: "#94A3B8"))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.6), lineWidth: 1))
+                            .frame(width: s * 0.065, height: s * 0.19)
                     }
 
-                    VStack(spacing: size * 0.07) {
-                        // eyes row
-                        HStack(spacing: eyeD * 0.95) {
-                            EyeView(diameter: eyeD)
-                            EyeView(diameter: eyeD)
+                    // Main pebble chassis
+                    RoundedRectangle(cornerRadius: s * 0.24, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(hex: "#F8FAFC"), Color(hex: "#CBD5E1"), Color(hex: "#64748B")],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: s * 0.24, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.85), lineWidth: max(1.2, s * 0.013))
+                        )
+                        .frame(width: s * 0.68, height: s * 0.60)
+                        .shadow(color: .black.opacity(0.16), radius: s * 0.06, y: s * 0.03)
+
+                    // Deep obsidian glass visor
+                    RoundedRectangle(cornerRadius: s * 0.15, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(hex: "#0F172A"), Color(hex: "#04080F")],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: s * 0.15, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.32), lineWidth: max(1, s * 0.008))
+                        )
+                        .frame(width: s * 0.53, height: s * 0.35)
+                        .offset(y: -s * 0.025)
+
+                    // Eyes + happy smile inside visor
+                    VStack(spacing: s * 0.04) {
+                        HStack(spacing: s * 0.12) {
+                            NoriEye(width: s * 0.11, height: s * 0.135, colors: glowColors, isBlinking: isBlinking)
+                            NoriEye(width: s * 0.11, height: s * 0.135, colors: glowColors, isBlinking: isBlinking)
                         }
 
-                        // mouth bar
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color(hex: "#00E5FF").opacity(0.5))
-                            .frame(width: headW * 0.35, height: size * 0.04)
+                        NoriSmile()
+                            .stroke(glowColors.first ?? Color(hex: "#2DD4BF"), style: StrokeStyle(lineWidth: max(1.5, s * 0.016), lineCap: .round))
+                            .frame(width: s * 0.11, height: s * 0.03)
                     }
+                    .offset(y: -s * 0.02)
+
+                    // Subtle chin glass reflection
+                    Capsule()
+                        .fill(Color.white.opacity(0.68))
+                        .frame(width: s * 0.28, height: max(2, s * 0.018))
+                        .offset(y: s * 0.22)
                 }
             }
-            .offset(y: hatH * 0.18) // tuck hat into frame
+            .offset(y: (!isAvatar && isFloating) ? -s * 0.035 : 0)
         }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)  // decorative illustration — VoiceOver skips it
-    }
-}
-
-// MARK: - Eye
-
-private struct EyeView: View {
-    let diameter: CGFloat
-
-    var body: some View {
-        ZStack {
-            // glow halo
-            Circle()
-                .fill(Color(hex: "#00E5FF").opacity(0.25))
-                .frame(width: diameter * 1.5, height: diameter * 1.5)
-            // iris
-            Circle()
-                .fill(Color(hex: "#00E5FF"))
-                .frame(width: diameter, height: diameter)
-            // pupil
-            Circle()
-                .fill(Color(hex: "#003366"))
-                .frame(width: diameter * 0.45, height: diameter * 0.45)
-            // specular dot
-            Circle()
-                .fill(Color.white.opacity(0.9))
-                .frame(width: diameter * 0.18, height: diameter * 0.18)
-                .offset(x: diameter * 0.12, y: -diameter * 0.12)
+        .frame(width: s, height: s)
+        .accessibilityHidden(true)
+        .task(id: reduceMotion) {
+            guard !isAvatar, !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                isFloating = true
+            }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3.6))
+                guard !Task.isCancelled else { break }
+                withAnimation(.easeInOut(duration: 0.10)) { isBlinking = true }
+                try? await Task.sleep(for: .milliseconds(130))
+                withAnimation(.easeInOut(duration: 0.12)) { isBlinking = false }
+            }
         }
     }
 }
 
-// MARK: - Wizard Hat
+// MARK: - Sub-shapes
 
-private struct WizardHat: View {
+private struct NoriEye: View {
     let width: CGFloat
     let height: CGFloat
+    let colors: [Color]
+    let isBlinking: Bool
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // Cone (triangle via custom Shape)
-            HatCone()
-                .fill(
-                    LinearGradient(
-                        colors: [Color(hex: "#8B5CF6"), Color(hex: "#6D28D9")],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: width * 0.55, height: height * 0.78)
-                .overlay(alignment: .top) {
-                    // star on tip
-                    Text("★")
-                        .font(.system(size: width * 0.13))
-                        .foregroundStyle(Color(hex: "#FFD54F"))
-                        .offset(y: -width * 0.04)
-                }
-
-            // Brim
+        ZStack(alignment: .topLeading) {
             Capsule()
-                .fill(Color(hex: "#4C1D95"))
-                .frame(width: width, height: height * 0.16)
+                .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: width, height: isBlinking ? max(2.5, height * 0.16) : height)
+                .shadow(color: (colors.first ?? .teal).opacity(0.55), radius: width * 0.35)
+
+            if !isBlinking {
+                Circle()
+                    .fill(Color.white.opacity(0.92))
+                    .frame(width: width * 0.34, height: width * 0.34)
+                    .offset(x: width * 0.18, y: height * 0.16)
+            }
         }
         .frame(width: width, height: height)
-        // floating stars on the cone
-        .overlay(alignment: .leading) {
-            Text("✦")
-                .font(.system(size: width * 0.11))
-                .foregroundStyle(Color(hex: "#FFD54F").opacity(0.85))
-                .offset(x: width * 0.16, y: -height * 0.22)
-        }
-        .overlay(alignment: .trailing) {
-            Text("✦")
-                .font(.system(size: width * 0.08))
-                .foregroundStyle(Color(hex: "#FFD54F").opacity(0.7))
-                .offset(x: -width * 0.1, y: -height * 0.38)
-        }
     }
 }
 
-private struct HatCone: Shape {
+private struct NoriSmile: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        p.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        p.closeSubpath()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY),
+            control: CGPoint(x: rect.midX, y: rect.maxY)
+        )
         return p
     }
 }
 
-// MARK: - Sparkles (welcome only)
-
-private struct SparkleField: View {
-    let size: CGFloat
-
-    private let positions: [(CGFloat, CGFloat, CGFloat)] = [
-        (-0.52,  0.05, 0.16),
-        ( 0.50, -0.10, 0.13),
-        (-0.30, -0.42, 0.11),
-        ( 0.28,  0.38, 0.12),
-        (-0.10,  0.50, 0.09)
-    ]
+private struct ViewfinderHalo: View {
+    let width: CGFloat
+    let height: CGFloat
+    let accent: Color
 
     var body: some View {
-        ZStack {
-            ForEach(positions.indices, id: \.self) { i in
-                let (dx, dy, scale) = positions[i]
-                Image(systemName: "sparkle")
-                    .font(.system(size: size * scale))
-                    .foregroundStyle(Color(hex: "#FFD54F").opacity(0.85))
-                    .offset(x: size * dx, y: size * dy)
-            }
+        HStack {
+            CornerBracket(isRight: false)
+                .stroke(accent, style: StrokeStyle(lineWidth: max(2, width * 0.036), lineCap: .round, lineJoin: .round))
+                .frame(width: height * 0.85, height: height * 0.85)
+            Spacer()
+            Circle()
+                .fill(Color(hex: "#A3E635"))
+                .frame(width: max(5, height * 0.45), height: max(5, height * 0.45))
+                .shadow(color: Color(hex: "#A3E635").opacity(0.6), radius: 4)
+            Spacer()
+            CornerBracket(isRight: true)
+                .stroke(accent, style: StrokeStyle(lineWidth: max(2, width * 0.036), lineCap: .round, lineJoin: .round))
+                .frame(width: height * 0.85, height: height * 0.85)
         }
+        .frame(width: width, height: height)
     }
 }
 
-#Preview {
-    HStack(spacing: 32) {
-        MascotView(size: 200)
-        MascotView(size: 52, isAvatar: true)
+private struct CornerBracket: Shape {
+    let isRight: Bool
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        if isRight {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        } else {
+            p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        }
+        return p
     }
-    .padding()
 }

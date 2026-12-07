@@ -5,21 +5,40 @@ import SwiftUI
 /// top progress bar, back arrow, and fixed "Continue" button.
 struct QuestionStepView: View {
     var question: OnboardingQuestion
-    var progress: Double       // 0…1 — how far along the progress bar should be
+    var progress: Double       // kept for API compatibility; global bar now shows overall progress
+    var showsReminderOptIn: Bool = false
     var onBack: () -> Void
     var onContinue: (String) -> Void  // passes selected option
 
-    @State private var selected: String? = nil
+    @Environment(ReminderManager.self) private var reminderManager
+    @State private var selected: String?
     @State private var appeared = false
+    @State private var reminderTask: Task<Void, Never>?
+
+    init(
+        question: OnboardingQuestion,
+        progress: Double,
+        initialSelection: String? = nil,
+        showsReminderOptIn: Bool = false,
+        onBack: @escaping () -> Void,
+        onContinue: @escaping (String) -> Void
+    ) {
+        self.question = question
+        self.progress = progress
+        self.showsReminderOptIn = showsReminderOptIn
+        self.onBack = onBack
+        self.onContinue = onContinue
+        self._selected = State(initialValue: initialSelection)
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Color(UIColor.systemBackground).ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // ── Top bar: back + progress ───────────────────────
+                // ── Top bar: back button ──────────────────────────
                 topBar
-                    .padding(.top, 12)
+                    .padding(.top, 16)
                     .padding(.horizontal, 24)
 
                 Spacer().frame(height: 24)
@@ -34,9 +53,10 @@ struct QuestionStepView: View {
                 Spacer().frame(height: 24)
 
                 // ── Option list ────────────────────────────────────
-                ScrollView(showsIndicators: false) {
+                ScrollView {
                     VStack(spacing: 10) {
-                        ForEach(Array(question.options.enumerated()), id: \.element) { idx, option in
+                        ForEach(question.options.indices, id: \.self) { idx in
+                            let option = question.options[idx]
                             OptionCard(
                                 text: option,
                                 isSelected: selected == option
@@ -52,67 +72,73 @@ struct QuestionStepView: View {
                                 value: appeared
                             )
                         }
+
+                        if showsReminderOptIn {
+                            reminderOptInCard
+                                .padding(.top, 6)
+                        }
                     }
                     .padding(.horizontal, 24)
                     .padding(.bottom, 110) // clear the fixed button
                 }
+                .scrollIndicators(.hidden)
             }
 
             // ── Fixed bottom CTA ───────────────────────────────────
-            VStack(spacing: 0) {
-                Divider().opacity(0.4)
-                Button {
-                    if let sel = selected { onContinue(sel) }
-                } label: {
-                    Text("Continue")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .background(
-                            selected != nil
-                                ? AppColor.brand
-                                : AppColor.brand.opacity(0.5),
-                            in: Capsule()
-                        )
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 14)
-                .padding(.bottom, 20)
-                .background(Color(UIColor.systemBackground))
-                .animation(.easeInOut(duration: 0.2), value: selected != nil)
+            OnboardingCTABar("Continue", isEnabled: selected != nil) {
+                if let sel = selected { onContinue(sel) }
             }
         }
         .onAppear { appeared = true }
+        .onDisappear { reminderTask?.cancel() }
     }
 
-    // MARK: - Top bar
+    private var reminderOptInCard: some View {
+        let reminder = Bindable(reminderManager)
+        return HStack(spacing: 12) {
+            Image(systemName: "bell.badge.fill")
+                .font(.title3)
+                .foregroundStyle(AppColor.brand)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Daily Study Reminder · 20:00")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColor.textPrimary)
+                Text("2.5× higher 7-day retention with SM-2")
+                    .font(.caption)
+                    .foregroundStyle(AppColor.textSecondary)
+            }
+            Spacer()
+            Toggle("", isOn: reminder.isEnabled)
+                .labelsHidden()
+                .tint(AppColor.brand)
+                .onChange(of: reminderManager.isEnabled) { _, enabled in
+                    guard enabled else { return }
+                    reminderTask?.cancel()
+                    reminderTask = Task {
+                        let granted = await reminderManager.requestPermission()
+                        guard !Task.isCancelled else { return }
+                        if !granted { reminderManager.isEnabled = false }
+                    }
+                }
+        }
+        .padding(14)
+        .liquidGlassCard(cornerRadius: 18)
+    }
+
+    // MARK: - Top bar (back button only — global progress bar is in the container)
 
     private var topBar: some View {
-        HStack(spacing: 12) {
-            // Back button
+        HStack {
             Button(action: onBack) {
                 Image(systemName: "arrow.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AppColor.textPrimary)
             }
-            .frame(width: 32)
+            .frame(width: 32, height: 32)
             .accessibilityLabel("Go back")
 
-            // Progress pill
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(AppColor.separator)
-                    Capsule()
-                        .fill(AppColor.brand)
-                        .frame(width: geo.size.width * progress)
-                        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: progress)
-                }
-            }
-            .frame(height: 8)
+            Spacer()
         }
-        .frame(height: 32)
     }
 
     // MARK: - Mascot header
@@ -176,6 +202,14 @@ private struct OptionCard: View {
             )
         }
         .buttonStyle(.plain)
+        // Strip the leading emoji so VoiceOver reads "Memorize lecture notes faster"
+        // instead of "books emoji, Memorize lecture notes faster".
+        .accessibilityLabel(text.strippingLeadingEmoji)
+        // Convey toggle state — VoiceOver announces "selected" / "unselected"
+        // without the user needing to reach the hidden checkmark icon.
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
+
+// strippingLeadingEmoji lives in Utilities/StringExtension.swift
 

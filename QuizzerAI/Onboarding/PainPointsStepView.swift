@@ -16,9 +16,9 @@ struct PainPointsStepView: View {
             Color(UIColor.systemBackground).ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // ── Top bar ────────────────────────────────────────
+                // ── Top bar: back button ──────────────────────────
                 topBar
-                    .padding(.top, 12)
+                    .padding(.top, 16)
                     .padding(.horizontal, 24)
 
                 Spacer().frame(height: 24)
@@ -44,9 +44,10 @@ struct PainPointsStepView: View {
                 Spacer().frame(height: 16)
 
                 // ── Option list ────────────────────────────────────
-                ScrollView(showsIndicators: false) {
+                ScrollView {
                     VStack(spacing: 10) {
-                        ForEach(Array(OnboardingPainPoints.options.enumerated()), id: \.element) { idx, option in
+                        ForEach(OnboardingPainPoints.options.indices, id: \.self) { idx in
+                            let option = OnboardingPainPoints.options[idx]
                             PainPointCard(
                                 text: option,
                                 isSelected: selected.contains(option)
@@ -70,54 +71,34 @@ struct PainPointsStepView: View {
                     .padding(.horizontal, 24)
                     .padding(.bottom, 110)
                 }
+                .scrollIndicators(.hidden)
             }
 
             // ── Fixed CTA (always enabled — skip is fine) ──────────
-            VStack(spacing: 0) {
-                Divider().opacity(0.4)
-                Button {
-                    onContinue(Array(selected))
-                } label: {
-                    Text("Continue")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .background(AppColor.brand, in: Capsule())
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 14)
-                .padding(.bottom, 20)
-                .background(Color(UIColor.systemBackground))
+            // Sort before converting: Set→Array is non-deterministic — the ordering
+            // can differ between runs, breaking snapshot tests and downstream logic
+            // that assumes stable ordering.
+            OnboardingCTABar("Continue") {
+                onContinue(Array(selected).sorted())
             }
         }
         .onAppear { appeared = true }
     }
 
-    // MARK: - Top bar
+    // MARK: - Top bar (back button only — global progress bar is in the container)
 
     private var topBar: some View {
-        HStack(spacing: 12) {
+        HStack {
             Button(action: onBack) {
                 Image(systemName: "arrow.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AppColor.textPrimary)
             }
-            .frame(width: 32)
+            .frame(width: 32, height: 32)
             .accessibilityLabel("Go back")
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(AppColor.separator)
-                    Capsule()
-                        .fill(AppColor.brand)
-                        .frame(width: geo.size.width * progress)
-                        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: progress)
-                }
-            }
-            .frame(height: 8)
+            Spacer()
         }
-        .frame(height: 32)
     }
 
     // MARK: - Mascot header
@@ -170,7 +151,7 @@ private struct PainPointCard: View {
                     if isSelected {
                         Image(systemName: "checkmark")
                             .font(.system(size: 12, weight: .black))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AppColor.onBrand)
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
@@ -198,8 +179,12 @@ private struct PainPointCard: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(text.strippingLeadingEmoji)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
+
+// strippingLeadingEmoji lives in Utilities/StringExtension.swift
 
 #Preview {
     PainPointsStepView(progress: 1.0, onBack: {}, onContinue: { _ in })

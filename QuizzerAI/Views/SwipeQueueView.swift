@@ -12,12 +12,13 @@ struct SwipeQueueView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var store: StoreManager
+    @Environment(StoreManager.self) private var store
 
     @State private var cards: [Flashcard] = []
     @State private var dragOffset: CGSize = .zero
     @State private var isWarming = true
     @State private var rescanTarget: Flashcard?
+    @State private var editTarget: Flashcard?
     /// PersistentIdentifier of the card sent to RescanView.
     /// Using an ID (value type) instead of a Flashcard? reference avoids retaining a
     /// model object that SwiftData might fault out while the sheet is animating away.
@@ -27,6 +28,12 @@ struct SwipeQueueView: View {
     /// view is dismissed. Without this, a detached `Task` would continue running
     /// with a potentially invalidated `modelContext`.
     @State private var jitTask: Task<Void, Never>?
+
+    /// Tracks the post-rescan AI reprocessing task separately from `jitTask`.
+    /// Using a single handle for both tasks caused a bug: assigning `jitTask` in
+    /// `onDismiss` overwrites the JIT task handle, making it impossible for
+    /// `onDisappear` to cancel ongoing JIT work if the user dismisses mid-process.
+    @State private var reprocessTask: Task<Void, Never>?
 
     private let swipeThreshold: CGFloat = 100
 
@@ -41,21 +48,27 @@ struct SwipeQueueView: View {
                 Spacer()
                 actionBar
             }
+            .frame(maxWidth: 580)
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
         }
+        .sheet(item: $editTarget) { card in
+            CardEditorSheet(mode: .edit(card))
+        }
         // onDismiss fires after the item is cleared — use cardToReprocess to
         // identify which card needs AI re-processing after a successful rescan.
+        // Stored in reprocessTask (not jitTask) so both can be cancelled independently.
         .sheet(item: $rescanTarget, onDismiss: {
-            Task { await reprocessAfterRescan() }
+            reprocessTask = Task { await reprocessAfterRescan() }
         }) { card in
             RescanView(card: card, deck: deck)
         }
         .onDisappear {
-            // Cancel any in-flight JIT processing — the modelContext may be
-            // invalidated after the view is dismissed.
+            // Cancel both tasks — the modelContext may be invalidated after dismiss.
             jitTask?.cancel()
             jitTask = nil
+            reprocessTask?.cancel()
+            reprocessTask = nil
         }
         .task {
             await warmCards()
@@ -90,8 +103,12 @@ struct SwipeQueueView: View {
             emptyState
         } else {
             ZStack {
-                // Background cards (depth illusion)
-                ForEach(Array(cards.prefix(3).enumerated().reversed()), id: \.element.id) { index, card in
+                // Background cards (depth illusion).
+                // zip(0..., prefix) pairs each card with its original depth index (0 = front).
+                // Array(...).reversed() draws in back-to-front order (so the front card
+                // is rendered last = topmost in the ZStack) without a second allocation:
+                // .reversed() on an Array returns a lazy ReversedCollection in O(1).
+                ForEach(Array(zip(0..., cards.prefix(3))).reversed(), id: \.1.id) { index, card in
                     if index > 0 {
                         SwipeCardView(card: card, isTop: false, dragOffset: .zero)
                             .scaleEffect(1.0 - CGFloat(index) * 0.04)
@@ -116,6 +133,7 @@ struct SwipeQueueView: View {
                         .accessibilityLabel(cardAccessibilityLabel(topCard))
                         .accessibilityHint("Swipe right to accept, swipe left to rescan")
                         .accessibilityAction(named: "Accept") { acceptCard(topCard) }
+                        .accessibilityAction(named: "Edit") { editTarget = topCard }
                         .accessibilityAction(named: "Rescan") { triggerRescan(topCard) }
                         .accessibilityAction(named: "Skip") {
                             withAnimation(.spring()) { advanceQueue() }
@@ -144,7 +162,7 @@ struct SwipeQueueView: View {
         VStack(spacing: 12) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 52))
-                .foregroundStyle(Color("AccentPurple"))
+                .foregroundStyle(AppColor.brand)
             Text("All caught up!")
                 .font(.title3.weight(.semibold))
             Text("Every card in this deck has been reviewed.")
@@ -157,12 +175,18 @@ struct SwipeQueueView: View {
     }
 
     private var actionBar: some View {
-        HStack(spacing: 32) {
+        HStack(spacing: 24) {
             CircleActionButton(icon: "camera.fill", label: "Rescan", color: Color("AccentAmber")) {
                 if let top = cards.first { triggerRescan(top) }
             }
             .accessibilityLabel("Rescan card")
             .accessibilityHint("Opens the scanner to replace this card's photo")
+
+            CircleActionButton(icon: "pencil", label: "Edit", color: AppColor.brand) {
+                if let top = cards.first { editTarget = top }
+            }
+            .accessibilityLabel("Edit card")
+            .accessibilityHint("Opens the card editor to refine this flashcard")
 
             CircleActionButton(icon: "arrow.counterclockwise", label: "Skip", color: .secondary) {
                 if let top = cards.first {
@@ -218,12 +242,16 @@ struct SwipeQueueView: View {
 
     private func handleSwipe(card: Flashcard, offset: CGSize) {
         let direction = offset.width
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-            if direction > swipeThreshold {
-                acceptCard(card)
-            } else if direction < -swipeThreshold {
-                triggerRescan(card)
-            } else {
+        if direction > swipeThreshold {
+            acceptCard(card)
+        } else if direction < -swipeThreshold {
+            triggerRescan(card)
+        } else {
+            // Snap the card back to centre — spring gives a natural bounce.
+            // acceptCard / triggerRescan carry their own animations via advanceQueue
+            // and sheet presentation; wrapping them in an outer withAnimation would
+            // nest competing transactions and interfere with sheet presentation.
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                 dragOffset = .zero
             }
         }
@@ -234,9 +262,12 @@ struct SwipeQueueView: View {
         do { try modelContext.save() } catch { AppLog.ui.warning("Accept save failed: \(error.localizedDescription, privacy: .public)") }
         advanceQueue()
 
-        if deck.pendingFlashcards.first != nil {
-            // Store the task so it can be cancelled on view dismiss (onDisappear).
-            // Prevents orphaned AI processing with an invalidated modelContext.
+        if deck.pendingCount > 0 {
+            // Cancel any in-flight JIT task before launching a new one.
+            // Without this, rapid accepts lose the previous handle and can accumulate
+            // concurrent processJIT calls — the old task is orphaned and can never be
+            // cancelled by onDisappear, continuing against a potentially invalid context.
+            jitTask?.cancel()
             jitTask = Task { await AIEngine.shared.processJIT(deck: deck, limit: 1, modelContext: modelContext, store: store) }
         }
     }
@@ -259,14 +290,30 @@ struct SwipeQueueView: View {
     /// Re-materialises the card from the model context via its stable PersistentIdentifier,
     /// then runs AI processing if the rescan saved new photo data (state == .pending).
     private func reprocessAfterRescan() async {
-        defer { cardToReprocessID = nil }
+        // Capture and clear the ID before the first suspension point.
+        // Clearing immediately (rather than using `defer`) means a rapid second rescan
+        // can safely write a new ID without the first task's cleanup overwriting it.
+        guard let id = cardToReprocessID else { return }
+        cardToReprocessID = nil
+
         guard
-            let id = cardToReprocessID,
             let card = modelContext.model(for: id) as? Flashcard,
             card.state == .pending
         else { return }
 
-        await AIEngine.shared.process(card: card, in: modelContext, store: store)
+        // Pass store: nil so the free-tier gate is bypassed for a rescan.
+        // The card slot was already consumed when the original scan was created;
+        // applying the gate here would mark a legitimately-paid card as .failed
+        // if the user's free quota happened to expire between the original scan
+        // and the rescan (e.g. they scanned other cards in the meantime).
+        await AIEngine.shared.process(card: card, in: modelContext, store: nil)
+        // Guard before writing @State: if SwipeQueueView was dismissed while
+        // AIEngine.process() was awaited, the .onDisappear handler has already
+        // cancelled reprocessTask. Mutating `cards` on a dismissed view is harmless
+        // today (SwiftUI ignores orphaned @State writes) but the guard makes intent
+        // explicit and prevents a stale queue snapshot from landing if the view
+        // is ever re-presented before this Task finishes.
+        guard !Task.isCancelled else { return }
         // Refresh the queue to reflect the newly processed card
         cards = deck.flashcards.filter { $0.state == .active || $0.state == .failed }
             + deck.pendingFlashcards
@@ -326,7 +373,7 @@ private struct SwipeCardView: View {
         }
         .frame(maxWidth: .infinity)
         .background(Color("CardBG"), in: RoundedRectangle(cornerRadius: 20))
-        .overlay(swipeIndicator)
+        .overlay { swipeIndicator }
         .shadow(color: .black.opacity(0.1), radius: 12, y: 4)
     }
 
@@ -337,7 +384,7 @@ private struct SwipeCardView: View {
             HStack(spacing: 4) {
                 ForEach(1 ... 5, id: \.self) { i in
                     Circle()
-                        .fill(i <= clamped ? Color("AccentPurple") : Color("AccentPurple").opacity(0.2))
+                        .fill(i <= clamped ? AppColor.brand : AppColor.brand.opacity(0.2))
                         .frame(width: 7, height: 7)
                 }
                 Text("Difficulty")
@@ -355,15 +402,14 @@ private struct SwipeCardView: View {
                     dragOffset.width > 0 ? .green : Color("AccentAmber"),
                     lineWidth: 3
                 )
-                .overlay(
+                .overlay(alignment: dragOffset.width > 0 ? .topLeading : .topTrailing) {
                     Text(dragOffset.width > 0 ? "ACCEPT" : "RESCAN")
                         .font(.system(size: 22, weight: .black))
                         .foregroundStyle(dragOffset.width > 0 ? .green : Color("AccentAmber"))
                         .rotationEffect(.degrees(dragOffset.width > 0 ? -15 : 15))
                         .opacity(min(abs(dragOffset.width) / 60, 1))
                         .padding()
-                        , alignment: dragOffset.width > 0 ? .topLeading : .topTrailing
-                )
+                }
         }
     }
 }

@@ -13,7 +13,7 @@ struct PersonalisedSolutionStepView: View {
         ZStack(alignment: .bottom) {
             Color(UIColor.systemBackground).ignoresSafeArea()
 
-            ScrollView(showsIndicators: false) {
+            ScrollView {
                 VStack(spacing: 0) {
                     Spacer().frame(height: 52)
 
@@ -37,6 +37,8 @@ struct PersonalisedSolutionStepView: View {
 
                     // ── Solution items ─────────────────────────────────
                     VStack(spacing: 14) {
+                        // SolutionItem conforms to Identifiable — id: \.element.id keys on
+                        // its stable UUID while the offset drives the staggered animation delay.
                         ForEach(Array(PersonalisedSolutionData.items.enumerated()), id: \.element.id) { idx, item in
                             SolutionRow(item: item)
                                 .opacity(appeared ? 1 : 0)
@@ -52,6 +54,7 @@ struct PersonalisedSolutionStepView: View {
                     Spacer().frame(height: 120)
                 }
             }
+            .scrollIndicators(.hidden)
 
             // ── Fixed CTA ──────────────────────────────────────────
             VStack(spacing: 0) {
@@ -59,7 +62,7 @@ struct PersonalisedSolutionStepView: View {
                 Button(action: onContinue) {
                     Text("Show me how")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AppColor.onBrand)
                         .frame(maxWidth: .infinity)
                         .frame(height: 54)
                         .background(AppColor.brand, in: Capsule())

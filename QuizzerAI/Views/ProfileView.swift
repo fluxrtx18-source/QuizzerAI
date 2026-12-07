@@ -6,30 +6,47 @@ import StoreKit
 
 struct ProfileView: View {
     @Query private var decks: [Deck]
-    // M3: StudyClass rows represent what the app calls "Decks" at the top-level tab
     @Query private var classes: [StudyClass]
-    @EnvironmentObject private var store: StoreManager
+    @Environment(\.modelContext) private var modelContext
+    @Environment(StoreManager.self) private var store
+    @Environment(StudyStreakManager.self) private var streakManager
+    @Environment(ReminderManager.self) private var reminderManager
     @Environment(\.openURL) private var openURL
+    /// Uses the system-provided action that respects Apple's built-in prompt
+    /// throttle (~3 prompts/year). Direct AppStore.requestReview(in:) bypasses it.
+    @Environment(\.requestReview) private var requestReview
     @AppStorage(UserDefaultsKeys.appearanceMode) private var appearanceModeRaw: Int = 0
+    @AppStorage(UserDefaultsKeys.accentTheme) private var accentThemeRaw: Int = 0
     @State private var showPaywall = false
     @State private var showHistory = false
+    /// Stored so it can be cancelled when the view disappears — prevents a
+    /// stale permission callback from re-enabling the toggle on a dismissed view.
+    @State private var permissionTask: Task<Void, Never>?
 
-    private var totalCards: Int { decks.reduce(0) { $0 + $1.flashcards.count } }
-    private var activeCards: Int { decks.reduce(0) { $0 + $1.activeCount } }
+    /// Cached card counts — rebuilt via `.onChange(of: decks, initial: true)` so the
+    /// O(n) reduce runs only when the @Query result changes, not on every body evaluation.
+    @State private var totalCards: Int = 0
+    /// Cards the user has actually reviewed at least once (not just AI-processed).
+    @State private var studiedCards: Int = 0
 
     var body: some View {
         NavigationStack {
             ZStack {
                 Color("BG").ignoresSafeArea()
 
-                ScrollView(showsIndicators: false) {
+                ScrollView {
                     VStack(spacing: 24) {
                         avatarHeader
                         premiumCard
                         subscriptionSection
-                        statsStrip
+                        ProfileStatsStrip(
+                            deckCount: decks.count,
+                            totalCards: totalCards,
+                            studiedCards: studiedCards
+                        )
                         activitySection
                         appearanceSection
+                        remindersSection
                         supportSection
                         legalSection
                         versionFooter
@@ -39,14 +56,51 @@ struct ProfileView: View {
                     .padding(.bottom, 48)
                 }
             }
+            .scrollIndicators(.hidden)
             .navigationTitle("Profile")
             .navigationBarTitleDisplayMode(.large)
         }
         .sheet(isPresented: $showPaywall) {
-            PaywallView { showPaywall = false }
+            PaywallRouter { showPaywall = false }
         }
         .sheet(isPresented: $showHistory) {
             HistorySheet()
+        }
+        .onDisappear {
+            permissionTask?.cancel()
+            permissionTask = nil
+        }
+        // totalCards is a cheap O(n) reduce that's safe to run synchronously in the
+        // view-update cycle — no I/O involved, just summing in-memory array counts.
+        .onChange(of: decks, initial: true) { _, decks in
+            totalCards = decks.reduce(0) { $0 + $1.flashcards.count }
+        }
+        // fetchCount issues a synchronous SQLite COUNT query. Running it inside
+        // .onChange would execute it on the main thread during the SwiftUI update
+        // cycle, stalling rendering for the query's duration (~1–5 ms per 1 000
+        // cards). .task(id:) defers it to the next cooperative-thread slot — after
+        // the view update commits — and auto-cancels when `decks` changes again,
+        // preventing stale results from a superseded query racing to land.
+        .task(id: decks) {
+            // fetchCount issues a synchronous SQLite COUNT(*) query. Running it on
+            // the @MainActor (where .task bodies execute) would stall rendering for
+            // 1–5 ms per deck change. Instead, we create a throwaway ModelContext on
+            // a background thread using the Sendable ModelContainer, perform the
+            // query there, then hop back to the main actor to write the result.
+            // The `decks` id ensures this task auto-cancels if the deck list changes
+            // before the background query completes (preventing stale results landing).
+            // modelContext.container is Sendable; modelContext itself is not, so
+            // we capture the container in a local before the detached Task boundary.
+            let container = modelContext.container
+            let count = await Task.detached(priority: .utility) {
+                let bgContext = ModelContext(container)
+                let descriptor = FetchDescriptor<Flashcard>(
+                    predicate: #Predicate { $0.reviewCount > 0 }
+                )
+                return (try? bgContext.fetchCount(descriptor)) ?? 0
+            }.value
+            guard !Task.isCancelled else { return }
+            studiedCards = count
         }
     }
 
@@ -66,7 +120,7 @@ struct ProfileView: View {
                     .frame(width: 80, height: 80)
                 Text("Q")
                     .font(.system(size: 34, weight: .black))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AppColor.onBrand)
             }
             Text("QuizzerAI User")
                 .font(.system(size: 18, weight: .bold))
@@ -109,13 +163,13 @@ struct ProfileView: View {
                             .frame(width: 48, height: 48)
                         Image(systemName: "crown.fill")
                             .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AppColor.onBrand)
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text("QuizzerAI Premium")
                             .font(.system(size: 16, weight: .black))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AppColor.onBrand)
                         Text("Unlimited scans · On-device AI · Private")
                             .font(.system(size: 12))
                             .foregroundStyle(Color.white.opacity(0.78))
@@ -130,7 +184,7 @@ struct ProfileView: View {
                                 .foregroundStyle(AppColor.brand)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
-                                .background(Color.white, in: Capsule())
+                                .background(AppColor.onBrand, in: Capsule())
                         }
                     } else {
                         Text("Upgrade")
@@ -138,7 +192,7 @@ struct ProfileView: View {
                             .foregroundStyle(AppColor.brand)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .background(Color.white, in: Capsule())
+                            .background(AppColor.onBrand, in: Capsule())
                     }
                 }
                 .padding(.horizontal, 18)
@@ -149,38 +203,6 @@ struct ProfileView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(store.isPro ? "QuizzerAI Premium — Active" : "Upgrade to QuizzerAI Premium")
-    }
-
-    // MARK: - Stats Strip
-
-    private var statsStrip: some View {
-        HStack(spacing: 0) {
-            statCell(value: "\(classes.count)", label: "Decks")
-            statDivider
-            statCell(value: "\(totalCards)", label: "Cards")
-            statDivider
-            statCell(value: "\(activeCards)", label: "Studied")
-        }
-        .padding(.vertical, 18)
-        .background(Color("CardBG"), in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func statCell(value: String, label: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.system(size: 22, weight: .black, design: .monospaced))
-                .foregroundStyle(AppColor.brand)
-            Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(AppColor.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var statDivider: some View {
-        Rectangle()
-            .fill(AppColor.separator)
-            .frame(width: 1, height: 36)
     }
 
     // MARK: - Subscription Section
@@ -198,13 +220,13 @@ struct ProfileView: View {
                                     .frame(width: 32, height: 32)
                                 Image(systemName: "crown.fill")
                                     .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(AppColor.onBrand)
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(plan.title)
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(AppColor.textPrimary)
-                                if let exp = store.expirationDate {
+                                if let exp = store.expirationDate, store.activePlan != .lifetime {
                                     Text("Renews \(exp, style: .date)")
                                         .font(.system(size: 12))
                                         .foregroundStyle(AppColor.textSecondary)
@@ -256,7 +278,7 @@ struct ProfileView: View {
                             .frame(width: 32, height: 32)
                         Image(systemName: "paintbrush.fill")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AppColor.onBrand)
                     }
 
                     Text("Theme")
@@ -278,6 +300,129 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 13)
+
+                Divider().padding(.leading, 16)
+
+                // Accent theme picker — Pure Glass (default) + 3 colour themes.
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Accent")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppColor.textSecondary)
+                    HStack(spacing: 10) {
+                        ForEach(AppTheme.allCases) { theme in
+                            Button {
+                                withAnimation(.snappy) { accentThemeRaw = theme.rawValue }
+                            } label: {
+                                VStack(spacing: 6) {
+                                    Circle()
+                                        .fill(Color(hex: theme.swatchHex))
+                                        .frame(width: 30, height: 30)
+                                        .overlay(
+                                            Circle().strokeBorder(
+                                                accentThemeRaw == theme.rawValue ? AppColor.textPrimary : AppColor.separator,
+                                                lineWidth: accentThemeRaw == theme.rawValue ? 2.5 : 1
+                                            )
+                                        )
+                                    Text(theme.label)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(AppColor.textPrimary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(theme.label) accent")
+                            .accessibilityAddTraits(accentThemeRaw == theme.rawValue ? .isSelected : [])
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+            }
+        }
+    }
+
+    // MARK: - Reminders Section
+
+    private var remindersSection: some View {
+        // Use Bindable(_:) initialiser syntax rather than the @Bindable property
+        // wrapper. Inside a computed var, @Bindable reconstructs the wrapper on
+        // every body evaluation, creating a new Bindable identity each render and
+        // causing missed binding updates on rapid toggle interactions.
+        // Bindable(_:) derives a stable binding from the @Observable object directly.
+        let reminder = Bindable(reminderManager)
+        return sectionCard(title: "Reminders") {
+            VStack(spacing: 0) {
+                // Toggle row
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color(hex: "#FF6B6B"))
+                            .frame(width: 32, height: 32)
+                        Image(systemName: "bell.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(AppColor.onBrand)
+                    }
+
+                    Text("Daily Reminder")
+                        .font(.system(size: 16))
+                        .foregroundStyle(AppColor.textPrimary)
+
+                    Spacer()
+
+                    Toggle("", isOn: reminder.isEnabled)
+                        .labelsHidden()
+                        .tint(AppColor.brand)
+                        .onChange(of: reminderManager.isEnabled) { _, enabled in
+                            if enabled {
+                                permissionTask?.cancel()
+                                permissionTask = Task {
+                                    let granted = await reminderManager.requestPermission()
+                                    // Guard cancellation AFTER the async await — if the view
+                                    // dismissed while requestPermission() was in flight, writing
+                                    // back to @Observable state on a deallocated manager crashes.
+                                    guard !Task.isCancelled else { return }
+                                    if !granted {
+                                        reminderManager.isEnabled = false
+                                    }
+                                }
+                            }
+                        }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+
+                // Time picker (only shown when enabled)
+                if reminderManager.isEnabled {
+                    Divider().padding(.leading, 52)
+
+                    HStack(spacing: 14) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(.orange)
+                                .frame(width: 32, height: 32)
+                            Image(systemName: "clock.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(AppColor.onBrand)
+                        }
+
+                        Text("Remind at")
+                            .font(.system(size: 16))
+                            .foregroundStyle(AppColor.textPrimary)
+
+                        Spacer()
+
+                        DatePicker(
+                            "",
+                            selection: reminder.reminderTime,
+                            displayedComponents: .hourAndMinute
+                        )
+                        .labelsHidden()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                }
             }
         }
     }
@@ -304,6 +449,18 @@ struct ProfileView: View {
                 label: "Rate QuizzerAI"
             ) {
                 requestReview()
+            }
+
+            Divider().padding(.leading, 52)
+
+            profileRow(
+                icon: "envelope.fill",
+                iconColor: .blue,
+                label: "Contact Support"
+            ) {
+                if let url = URL(string: "mailto:support@quizzerai.app") {
+                    openURL(url)
+                }
             }
         }
     }
@@ -377,7 +534,7 @@ struct ProfileView: View {
                         .frame(width: 32, height: 32)
                     Image(systemName: icon)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AppColor.onBrand)
                 }
 
                 Text(label)
@@ -397,20 +554,58 @@ struct ProfileView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Rate
+}
 
-    @MainActor
-    private func requestReview() {
-        if let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first {
-            AppStore.requestReview(in: scene)
+// MARK: - Profile Stats Strip
+
+/// Displays deck / card / studied counts in a three-column strip.
+///
+/// Extracted from `ProfileView` so SwiftUI can diff the three Int inputs and
+/// skip re-rendering the strip when its data hasn't changed — even if unrelated
+/// `ProfileView` state (e.g. sheet flags) has.
+private struct ProfileStatsStrip: View {
+    let deckCount: Int
+    let totalCards: Int
+    let studiedCards: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            // decks.count is the number of flashcard decks (not StudyClass containers).
+            statCell(value: "\(deckCount)", label: "Decks")
+            statDivider
+            statCell(value: "\(totalCards)", label: "Cards")
+            statDivider
+            statCell(value: "\(studiedCards)", label: "Studied")
         }
+        .padding(.vertical, 18)
+        .background(Color("CardBG"), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func statCell(value: String, label: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.system(size: 22, weight: .black, design: .monospaced))
+                .foregroundStyle(AppColor.brand)
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(AppColor.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var statDivider: some View {
+        Rectangle()
+            .fill(AppColor.separator)
+            .frame(width: 1, height: 36)
     }
 }
 
 #Preview {
     ProfileView()
         .modelContainer(for: [Deck.self, Flashcard.self], inMemory: true)
-        .environmentObject(StoreManager())
+        .environment(StoreManager())
+        // StudyStreakManager and ReminderManager are accessed via @Environment in body;
+        // omitting them crashes the preview when those properties are first read.
+        .environment(StudyStreakManager())
+        .environment(ReminderManager())
 }

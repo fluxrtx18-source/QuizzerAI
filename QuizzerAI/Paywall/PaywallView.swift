@@ -15,10 +15,11 @@ struct TimelineItem {
 struct PaywallView: View {
     var onDismiss: () -> Void = {}
     /// When `true` (shown as last onboarding step), hides the back button and
-    /// shows a "Start free — 20 cards included" escape hatch below the CTA.
+    /// shows a "Start free — 5 page scans, no subscription" escape hatch below the CTA.
     var isOnboarding: Bool = false
 
-    @EnvironmentObject private var store: StoreManager
+    @Environment(StoreManager.self) private var store
+    @Environment(ExperimentManager.self) private var experiment
 
     @State private var selectedPlan: ProPlan = .yearly
     @State private var isPurchasing = false
@@ -44,7 +45,7 @@ struct PaywallView: View {
     ]
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
+        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 navBar
                     .padding(.horizontal, 22)
@@ -67,7 +68,10 @@ struct PaywallView: View {
 
                 planCards
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 22)
+                    .padding(.bottom, 14)
+
+                autoRenewalNotice
+                    .padding(.bottom, 14)
 
                 ctaButton
                     .padding(.horizontal, 20)
@@ -76,25 +80,24 @@ struct PaywallView: View {
                 footnote
                     .padding(.bottom, isOnboarding ? 8 : 40)
 
-                // Escape hatch — lets user skip to main app with 20 free cards
+                // Escape hatch — lets user skip to main app with 5 free page scans
                 if isOnboarding {
                     freeEscapeButton
                         .padding(.bottom, 40)
                 }
             }
         }
+        .scrollIndicators(.hidden)
         .background(Color("CardBG").ignoresSafeArea())
-        .alert(
-            "Purchase Error",
-            isPresented: Binding(
-                get: { purchaseError != nil },
-                set: { if !$0 { purchaseError = nil } }
-            ),
-            presenting: purchaseError
-        ) { _ in
+        // item-driven .alert — consistent with HistorySheet/DecksView/DeckGridView patterns;
+        // avoids the manual Binding(get:set:) which can double-fire on sheet dismiss.
+        .alertError("Purchase Error", item: $purchaseError) { _ in
             Button("OK", role: .cancel) { purchaseError = nil }
-        } message: { error in
-            Text(error.message)
+        }
+        .onAppear {
+            // trackImpression() is idempotent within a session — ExperimentManager
+            // guards against double-counting from sheet dismiss/re-present.
+            experiment.trackImpression()
         }
         .alert("Purchase Pending", isPresented: $showPendingAlert) {
             Button("OK") { onDismiss() }
@@ -136,10 +139,17 @@ struct PaywallView: View {
 
     private var freeTrialBanner: some View {
         HStack(spacing: 10) {
-            Image(systemName: "gift.fill")
+            Image(systemName: store.yearlyTrialAvailable ? "clock.badge.checkmark.fill" : "gift.fill")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(AppColor.brand)
-            Text("20 free flashcards included — no credit card needed")
+            // yearlyTrialLabel reads the actual trial duration from the SK2
+            // introductory offer, so this string stays accurate if the trial
+            // period is changed in App Store Connect (7 days → 14 days, etc.).
+            // The "7 days" fallback only shows during the brief window before
+            // products load — it is never persisted or shown in a screenshot.
+            Text(store.yearlyTrialAvailable
+                 ? "Try free for \(store.yearlyTrialLabel ?? "7 days") — cancel anytime, no charge"
+                 : "5 free page scans included — no credit card needed")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(AppColor.brand)
             Spacer()
@@ -153,7 +163,7 @@ struct PaywallView: View {
 
     private var freeEscapeButton: some View {
         Button(action: onDismiss) {
-            Text("Start free — 20 cards, no subscription")
+            Text("Start free — 5 page scans, no subscription")
                 .font(.system(size: 14))
                 .foregroundStyle(AppColor.textMuted)
                 .underline()
@@ -255,58 +265,182 @@ struct PaywallView: View {
 
     private var planCards: some View {
         VStack(spacing: 14) {
-            ForEach(ProPlan.allCases) { plan in
-                PlanCardView(
-                    plan: plan,
-                    subtitle: store.subtitle(for: plan),
-                    pricePerWeek: store.weeklyEquivalentPrice(for: plan),
-                    savingsBadge: store.savingsBadge(for: plan),
-                    isSelected: selectedPlan == plan
-                )
-                .onTapGesture {
+            // Subscription plans (yearly + weekly)
+            ForEach(ProPlan.subscriptionPlans) { plan in
+                // Button wraps PlanCardView so VoiceOver and keyboard navigation can reach
+                // plan selection. onTapGesture is invisible to assistive technology.
+                Button {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
                         selectedPlan = plan
                     }
+                } label: {
+                    PlanCardView(
+                        plan: plan,
+                        subtitle: store.subtitle(for: plan),
+                        pricePerWeek: store.weeklyEquivalentPrice(for: plan),
+                        savingsBadge: store.savingsBadge(for: plan),
+                        isSelected: selectedPlan == plan
+                    )
                 }
+                .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(plan.title), \(store.subtitle(for: plan)), \(store.weeklyEquivalentPrice(for: plan))")
                 .accessibilityAddTraits(selectedPlan == plan ? .isSelected : [])
             }
+
+            // Absolute savings callout
+            if selectedPlan == .yearly {
+                absoluteSavingsCallout
+            }
+
+            // Lifetime plan (separated with a divider)
+            lifetimeDivider
+
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                    selectedPlan = .lifetime
+                }
+            } label: {
+                PlanCardView(
+                    plan: .lifetime,
+                    subtitle: store.subtitle(for: .lifetime),
+                    pricePerWeek: store.weeklyEquivalentPrice(for: .lifetime),
+                    savingsBadge: store.savingsBadge(for: .lifetime),
+                    isSelected: selectedPlan == .lifetime
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Unlimited Lifetime, \(store.subtitle(for: .lifetime))")
+            .accessibilityAddTraits(selectedPlan == .lifetime ? .isSelected : [])
         }
+    }
+
+    private var absoluteSavingsCallout: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(Color(hex: "#10B981"))
+            // Amount is locale-correct (e.g. "£167" in GB, "$209" in US).
+            // Falls back to a percentage description while products load.
+            let label = store.absoluteYearlySavings().map { "Save \($0) per year vs. weekly" }
+                        ?? "Save over 80% per year vs. weekly"
+            Text(label)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(hex: "#10B981"))
+        }
+        .frame(maxWidth: .infinity)
+        .transition(.opacity)
+    }
+
+    private var lifetimeDivider: some View {
+        HStack(spacing: 12) {
+            Rectangle().fill(AppColor.separator).frame(height: 1)
+            Text("or")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(AppColor.textMuted)
+            Rectangle().fill(AppColor.separator).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+    }
+
+    // MARK: - Auto-Renewal Notice (Apple §3.1.2c — must appear before CTA)
+
+    private var autoRenewalNotice: some View {
+        VStack(spacing: 6) {
+            Text(selectedPlan == .lifetime
+                 ? "One-time purchase. No subscription, no recurring charges."
+                 : "Subscription auto-renews unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in Settings › [Your Name] › Subscriptions.")
+                .font(.caption2)
+                .foregroundStyle(AppColor.textMuted)
+                .multilineTextAlignment(.center)
+
+            HStack(spacing: 4) {
+                if let termsURL = URL(string: "https://fluxrtx18-source.github.io/QuizzerAI/terms") {
+                    Link("Terms of Use (EULA)", destination: termsURL)
+                }
+                Text("&")
+                    .foregroundStyle(AppColor.textMuted)
+                if let privacyURL = URL(string: "https://fluxrtx18-source.github.io/QuizzerAI/privacy") {
+                    Link("Privacy Policy", destination: privacyURL)
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(AppColor.brand)
+        }
+        .padding(.horizontal, 24)
     }
 
     // MARK: - CTA Button
 
+    /// Whether the currently selected plan offers a free trial.
+    private var showTrialCTA: Bool {
+        selectedPlan == .yearly && store.yearlyTrialAvailable
+    }
+
+    /// Primary label for the CTA button — derived from the selected plan and trial availability.
+    private var ctaLabel: String {
+        if showTrialCTA           { return "Start Free Trial" }
+        if selectedPlan == .lifetime { return "Buy Lifetime Access" }
+        return "Unlock QuizzerAI Pro"
+    }
+
     private var ctaButton: some View {
         Button {
+            // Guard synchronously before spawning the Task — the async function's
+            // `isPurchasing = true` first line is not reached until the next run-loop
+            // turn, leaving a race window where a second rapid tap can enqueue a
+            // second purchase() call. Setting isPurchasing = true here (main actor,
+            // synchronously) closes that window completely.
+            guard !isPurchasing, store.productsReady else { return }
+            isPurchasing = true
             Task { await purchase() }
         } label: {
             ZStack {
-                if isPurchasing {
+                if isPurchasing || !store.productsReady {
                     ProgressView()
                         .tint(.white)
                         .scaleEffect(1.1)
                 } else {
-                    HStack(spacing: 8) {
-                        Text("Unlock QuizzerAI Pro")
-                            .font(.system(size: 17, weight: .bold))
-                        Text("✨")
-                            .font(.system(size: 17))
+                    VStack(spacing: 2) {
+                        HStack(spacing: 8) {
+                            Text(ctaLabel)
+                                .font(.system(size: 17, weight: .bold))
+                            Text(showTrialCTA ? "🎉" : "✨")
+                                .font(.system(size: 17))
+                        }
+                        if selectedPlan == .lifetime {
+                            Text("\(store.displayPrice(for: .lifetime)) · One-time purchase")
+                                .font(.caption)
+                                .opacity(0.8)
+                        } else if showTrialCTA, let label = store.yearlyTrialLabel {
+                            Text("\(label), then \(store.displayPrice(for: selectedPlan))/year")
+                                .font(.caption)
+                                .opacity(0.8)
+                        } else {
+                            Text("\(store.displayPrice(for: selectedPlan)) · Cancel anytime")
+                                .font(.caption)
+                                .opacity(0.8)
+                        }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AppColor.onBrand)
                 }
             }
             .frame(maxWidth: .infinity)
             .frame(height: 58)
             .background(
-                AppColor.brand,
+                showTrialCTA
+                    ? AnyShapeStyle(LinearGradient(colors: [AppColor.brand, Color(hex: "#10B981")], startPoint: .leading, endPoint: .trailing))
+                    : AnyShapeStyle(AppColor.brand),
                 in: RoundedRectangle(cornerRadius: 16)
             )
         }
-        .disabled(isPurchasing)
-        .scaleEffect(isPurchasing ? 0.97 : 1)
+        .disabled(isPurchasing || !store.productsReady)
+        .scaleEffect((isPurchasing || !store.productsReady) ? 0.97 : 1)
         .animation(.easeInOut(duration: 0.15), value: isPurchasing)
-        .accessibilityLabel("Unlock QuizzerAI Pro")
+        .animation(.easeInOut(duration: 0.15), value: store.productsReady)
+        .animation(.easeInOut(duration: 0.2), value: selectedPlan)
+        .accessibilityLabel("\(ctaLabel) for \(store.displayPrice(for: selectedPlan))")
         .accessibilityHint("Starts the purchase for the selected plan")
     }
 
@@ -314,12 +448,6 @@ struct PaywallView: View {
 
     private var footnote: some View {
         VStack(spacing: 8) {
-            Text("Subscription auto-renews unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in Settings › Apple ID › Subscriptions.")
-                .font(.system(size: 11))
-                .foregroundStyle(AppColor.textMuted)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-
             Button {
                 Task { await restorePurchases() }
             } label: {
@@ -329,11 +457,15 @@ struct PaywallView: View {
             }
 
             HStack(spacing: 4) {
-                Link("Terms of Use", destination: URL(string: "https://fluxrtx18-source.github.io/QuizzerAI/terms")!)
+                if let termsURL = URL(string: "https://fluxrtx18-source.github.io/QuizzerAI/terms") {
+                    Link("Terms of Use (EULA)", destination: termsURL)
+                }
                 Text("·")
-                Link("Privacy Policy", destination: URL(string: "https://fluxrtx18-source.github.io/QuizzerAI/privacy")!)
+                if let privacyURL = URL(string: "https://fluxrtx18-source.github.io/QuizzerAI/privacy") {
+                    Link("Privacy Policy", destination: privacyURL)
+                }
             }
-            .font(.system(size: 11))
+            .font(.system(size: 12))
             .foregroundStyle(AppColor.textMuted)
         }
         .frame(maxWidth: .infinity)
@@ -351,9 +483,10 @@ struct PaywallView: View {
             let outcome = try await store.purchase(selectedPlan)
             switch outcome {
             case .success:
+                experiment.trackConversion()
                 onDismiss()
             case .pending:
-                // Ask-to-buy or parental approval — inform the user before dismissing
+                // Ask-to-buy or parental approval — inform the user before dismissing.
                 showPendingAlert = true
             case .cancelled:
                 break   // user backed out — spinner already reset by defer
@@ -372,7 +505,10 @@ struct PaywallView: View {
         defer { isPurchasing = false }
         await store.restorePurchases()
         if store.isPro {
+            experiment.trackConversion()
             onDismiss()
+        } else if let error = store.restoreError {
+            purchaseError = IdentifiableError(message: error)
         }
     }
 }
@@ -391,13 +527,13 @@ private struct PlanCardView: View {
             // ── Card shell ─────────────────────────────────────────
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color("CardBG"))
-                .overlay(
+                .overlay {
                     RoundedRectangle(cornerRadius: 16)
                         .strokeBorder(
                             isSelected ? AppColor.brand : AppColor.separator,
                             lineWidth: isSelected ? 2 : 1.5
                         )
-                )
+                }
                 .shadow(
                     color: isSelected
                         ? AppColor.brand.opacity(0.18)
@@ -444,7 +580,7 @@ private struct PlanCardView: View {
             Text(badge)
                 .font(.system(size: 11, weight: .black))
                 .tracking(0.6)
-                .foregroundStyle(.white)
+                .foregroundStyle(AppColor.onBrand)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 .background(AppColor.brand, in: Capsule())
@@ -455,25 +591,18 @@ private struct PlanCardView: View {
             Circle()
                 .fill(AppColor.brand)
                 .frame(width: 32, height: 32)
-                .overlay(
+                .overlay {
                     Image(systemName: "checkmark")
                         .font(.system(size: 13, weight: .black))
-                        .foregroundStyle(.white)
-                )
+                        .foregroundStyle(AppColor.onBrand)
+                }
                 .padding(.trailing, 16)
         }
     }
 }
 
-// MARK: - IdentifiableError (used for alert(item:) binding)
-
-/// Wraps an error message as an Identifiable so SwiftUI's alert(item:) API can use it.
-struct IdentifiableError: Identifiable {
-    let id = UUID()
-    let message: String
-}
-
 #Preview {
     PaywallView()
-        .environmentObject(StoreManager())
+        .environment(StoreManager())
+        .environment(ExperimentManager())
 }

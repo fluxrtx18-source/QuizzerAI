@@ -12,8 +12,9 @@ enum OnboardingStep: Int, CaseIterable {
     case solution         = 6
     case cameraPermission = 7
     case appDemo          = 8
-    case valueDelivery    = 9
-    case paywall          = 10
+    case processing       = 9
+    case valueDelivery    = 10
+    case paywall          = 11
 }
 
 // MARK: - Question
@@ -24,11 +25,18 @@ struct OnboardingQuestion {
 }
 
 enum OnboardingQuestions {
+    // Named keys for the two goal options that drive a personalised headline in
+    // PersonalisedSolutionData.headline(for:). Keeping them here (next to the
+    // canonical option strings) means a copy update only needs to be made in ONE
+    // place — the constant, the options array, and the switch all stay in sync.
+    static let goalMemorize = "📚 Memorize lecture notes faster"
+    static let goalAceExam  = "🎯 Ace an upcoming exam"
+
     static let goal = OnboardingQuestion(
         speechBubble: "What's your main goal with QuizzerAI?",
         options: [
-            "📚 Memorize lecture notes faster",
-            "🎯 Ace an upcoming exam",
+            goalMemorize,
+            goalAceExam,
             "📖 Review textbook chapters",
             "🧠 Build long-term memory",
             "💼 Professional certification",
@@ -70,36 +78,36 @@ struct Testimonial: Identifiable {
     let id = UUID()
     let initials: String
     let name: String
-    let persona: String
+    let persona: String          // e.g. "College Student", "Med Student"
+    let stars: Int               // 1–5
     let review: String
-    let stars: Int
 }
 
 enum SocialProofData {
-    static let headline = "Students are studying smarter"
-    static let subheadline = "Create your first deck in under 2 minutes"
+    static let headline = "Join thousands of students studying smarter"
+    static let subtitle = "Here's what learners like you are saying"
 
     static let testimonials: [Testimonial] = [
         Testimonial(
-            initials: "PR",
-            name: "Priya R.",
-            persona: "Medical Student",
-            review: "I scanned an entire anatomy chapter in 90 seconds. The cards were actually good — not just copied sentences. Insane.",
-            stars: 5
-        ),
-        Testimonial(
             initials: "JM",
             name: "Jake M.",
-            persona: "College Junior",
-            review: "Went from dreading flashcards to making 50 of them on my lunch break. The on-device part matters to me too.",
-            stars: 5
+            persona: "Pre-Med Student",
+            stars: 5,
+            review: "I scanned 40 pages of anatomy notes and had a full deck in under a minute. Saved me hours before my midterm."
         ),
         Testimonial(
-            initials: "ST",
-            name: "Sofia T.",
-            persona: "Bar Exam Prep",
-            review: "Finally an app that does the annoying part for me. I just study. No more wasting an hour making the cards first.",
-            stars: 5
+            initials: "SR",
+            name: "Sofia R.",
+            persona: "College Sophomore",
+            stars: 5,
+            review: "Finally an app that actually works offline. I study on the subway and never worry about data or privacy."
+        ),
+        Testimonial(
+            initials: "DK",
+            name: "David K.",
+            persona: "Self-Learner",
+            stars: 5,
+            review: "I've tried Anki, Quizlet, you name it. Nothing beats pointing your camera at a page and getting cards instantly."
         )
     ]
 }
@@ -133,19 +141,20 @@ enum PersonalisedSolutionData {
         SolutionItem(
             icon: "gift.fill",
             painPoint: "Paying before you try",
-            // Limit defined in StoreManager.freeCardLimit (currently 20).
-            solution: "Your first \(StoreManager.freeCardLimit) flashcards are completely free"
+            solution: "Your first 5 page scans are completely free"
         )
     ]
 
     static func headline(for goal: String) -> String {
-        if goal.contains("exam") || goal.contains("Ace") {
+        // Case-insensitive keyword match so emoji-prefixed option strings and
+        // free-form goals both resolve to the right personalised headline.
+        if goal.localizedCaseInsensitiveContains("exam") {
             return "Here's how QuizzerAI gets you exam-ready"
-        } else if goal.contains("Memorize") || goal.contains("memory") {
-            return "Here's how QuizzerAI makes things stick"
-        } else {
-            return "Here's how QuizzerAI works for you"
         }
+        if goal.localizedCaseInsensitiveContains("memor") {
+            return "Here's how QuizzerAI makes things stick"
+        }
+        return "Here's how QuizzerAI works for you"
     }
 }
 
@@ -165,7 +174,7 @@ enum DemoFlashcards {
             subject: "Physics",
             question: "What is Newton's First Law of Motion?",
             answer: "An object at rest stays at rest, and an object in motion stays in motion — unless acted on by an external force.",
-            accentHex: "#6E56FF"
+            accentHex: "#0EA5E9"
         ),
         DemoFlashcard(
             subject: "Biology",
@@ -200,7 +209,7 @@ extension FeatureCard {
             label: "Scan Anything",
             headline: "Point. Shoot. Done.",
             body: "Capture any textbook page or handwritten note with your camera.",
-            accentHex: "#6E56FF"
+            accentHex: "#0EA5E9"
         ),
         FeatureCard(
             icon: "sparkles",
@@ -219,12 +228,4 @@ extension FeatureCard {
     ]
 }
 
-// MARK: - UserDefaults keys
-
-/// Typed namespace for UserDefaults keys — avoids polluting the global String namespace.
-enum UserDefaultsKeys {
-    static let onboardingComplete = "onboardingComplete"
-    static let appearanceMode     = "appearanceMode"
-    /// Number of free flashcards the user has consumed. Max = StoreManager.freeCardLimit.
-    static let freeCardsUsed      = "freeCardsUsed"
-}
+// UserDefaultsKeys is defined in Utilities/UserDefaultsKeys.swift

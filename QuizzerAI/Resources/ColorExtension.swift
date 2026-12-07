@@ -14,8 +14,8 @@ extension Color {
         #endif
 
         guard scanned, cleaned.count == 6 else {
-            // Release fallback: brand purple instead of invisible black
-            self.init(red: 0.43, green: 0.34, blue: 1.0)
+            // Release fallback: neutral ocean teal instead of invisible black
+            self.init(red: 0.08, green: 0.52, blue: 0.48)
             return
         }
 
@@ -60,14 +60,138 @@ enum AppColor {
     /// Hairline separators between rows and in stats strip.
     static let separator     = Color(UIColor.adaptive(light: 0xE8E8E8, dark: 0x2A2A35))
 
-    // MARK: Brand purple
+    // MARK: Brand accent (theme-aware)
 
-    /// Interactive brand purple — buttons, selected borders, icon fills.
-    /// Slightly brighter in dark mode for legibility on dark cards.
-    static let brand         = Color(UIColor.adaptive(light: 0x6E56FF, dark: 0x9E70FF))
+    /// Interactive accent — buttons, selected borders, icon fills. Resolves from the
+    /// user's selected `AppTheme` AND the current light/dark appearance.
+    static let brand: Color = Color(UIColor { trait in
+        let dark = trait.userInterfaceStyle == .dark
+        let theme = AppTheme.current
+        return UIColor(rgb: dark ? theme.darkBrand : theme.lightBrand)
+    })
 
-    /// Gradient end-stop purple.
-    static let brandEnd      = Color(UIColor.adaptive(light: 0xA347FF, dark: 0xBF6AFF))
+    /// Secondary accent / gradient end-stop of the selected theme.
+    static let brandEnd: Color = Color(UIColor { trait in
+        let dark = trait.userInterfaceStyle == .dark
+        let theme = AppTheme.current
+        return UIColor(rgb: dark ? theme.darkEnd : theme.lightEnd)
+    })
+
+    /// Legible foreground for content drawn ON `brand` (button labels, icons).
+    static let onBrand: Color = Color(UIColor { trait in
+        let dark = trait.userInterfaceStyle == .dark
+        let theme = AppTheme.current
+        return UIColor(rgb: dark ? theme.darkOnBrand : theme.lightOnBrand)
+    })
+
+    /// Specular rim for Liquid Glass surfaces.
+    static let glassStroke = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.22)
+            : UIColor.white.withAlphaComponent(0.9)
+    })
+}
+
+// MARK: - Accent themes
+
+/// User-selectable accent theme layered on top of the Pure Liquid Glass base.
+enum AppTheme: Int, CaseIterable, Identifiable {
+    case pureGlass   = 0
+    case solarAmber  = 1
+    case deepOcean   = 2
+    case signalLime  = 3
+
+    var id: Int { rawValue }
+
+    /// Currently selected theme, read straight from UserDefaults so dynamic
+    /// UIColor providers can resolve it without SwiftUI environment access.
+    static var current: AppTheme {
+        AppTheme(rawValue: UserDefaults.standard.integer(forKey: UserDefaultsKeys.accentTheme)) ?? .pureGlass
+    }
+
+    var label: String {
+        switch self {
+        case .pureGlass:  "Pure Glass"
+        case .solarAmber: "Solar Amber"
+        case .deepOcean:  "Deep Ocean"
+        case .signalLime: "Signal Lime"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .pureGlass:  "sparkles"
+        case .solarAmber: "sun.max.circle.fill"
+        case .deepOcean:  "water.waves"
+        case .signalLime: "bolt.circle.fill"
+        }
+    }
+
+    var lightBrand: UInt32 {
+        switch self {
+        case .pureGlass:  0x111318
+        case .solarAmber: 0xD97706
+        case .deepOcean:  0x0D9488
+        case .signalLime: 0x15803D
+        }
+    }
+    var darkBrand: UInt32 {
+        switch self {
+        case .pureGlass:  0xF5F5F7
+        case .solarAmber: 0xF59E0B
+        case .deepOcean:  0x14B8A6
+        case .signalLime: 0xA3E635
+        }
+    }
+    var lightEnd: UInt32 {
+        switch self {
+        case .pureGlass:  0x334155
+        case .solarAmber: 0xEA580C
+        case .deepOcean:  0x0284C7
+        case .signalLime: 0x22C55E
+        }
+    }
+    var darkEnd: UInt32 {
+        switch self {
+        case .pureGlass:  0xCBD5E1
+        case .solarAmber: 0xEA580C
+        case .deepOcean:  0x0284C7
+        case .signalLime: 0x22C55E
+        }
+    }
+    var lightOnBrand: UInt32 { 0xFFFFFF }
+    var darkOnBrand: UInt32 {
+        switch self {
+        case .pureGlass:  0x0B0C10
+        case .solarAmber: 0x1C1917
+        case .deepOcean:  0x042F2E
+        case .signalLime: 0x0B0C0E
+        }
+    }
+
+    /// Hex of the swatch dot shown in the theme picker.
+    var swatchHex: String {
+        switch self {
+        case .pureGlass:  "#F5F5F7"
+        case .solarAmber: "#F59E0B"
+        case .deepOcean:  "#14B8A6"
+        case .signalLime: "#A3E635"
+        }
+    }
+}
+
+// MARK: - Liquid Glass surface
+
+extension View {
+    /// Pure iOS 26 Liquid Glass card: translucent material + specular rim.
+    func liquidGlassCard(cornerRadius: CGFloat = 22) -> some View {
+        self
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(AppColor.glassStroke, lineWidth: 1)
+            )
+    }
 }
 
 // MARK: - UIColor dynamic helpers

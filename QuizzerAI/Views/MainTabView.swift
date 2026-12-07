@@ -6,30 +6,28 @@ struct MainTabView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             // ── Tab 1: Decks ──────────────────────────────────────
-            DecksView()
-                .tabItem {
-                    Label("Decks", systemImage: "rectangle.stack.fill")
-                }
-                .tag(AppTab.decks)
+            Tab("Decks", systemImage: "rectangle.stack.fill", value: AppTab.decks) {
+                DecksView()
+            }
 
             // ── Tab 2: Scan (default, matches screenshot "Home") ──
-            ScanHomeView()
-                .tabItem {
-                    Label("Scan", systemImage: "camera.fill")
-                }
-                .tag(AppTab.scan)
-                // Tab bar tint is set per-tab via .toolbarColorScheme
-                // We need the scan tab to show a black background beneath the tab bar
-                .toolbarBackground(Color.black, for: .tabBar)
-                .toolbarBackground(.visible, for: .tabBar)
+            Tab("Scan", systemImage: "camera.fill", value: AppTab.scan) {
+                // Pass the active-tab signal so ScanHomeView can pause the camera
+                // when the user switches tabs. iOS 18's Tab API keeps all tab content
+                // views in the hierarchy simultaneously — .onDisappear is never called
+                // on a tab switch, so we drive isCameraActive via .onChange instead.
+                ScanHomeView(isTabActive: selectedTab == .scan)
+                    // We need the scan tab to show a black background beneath the tab bar
+                    .toolbarBackground(Color.black, for: .tabBar)
+                    .toolbarBackground(.visible, for: .tabBar)
+            }
 
             // ── Tab 3: Profile ────────────────────────────────────
-            ProfileView()
-                .tabItem {
-                    Label("Profile", systemImage: "person.crop.circle.fill")
-                }
-                .tag(AppTab.profile)
+            Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
+                ProfileView()
+            }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .tint(AppColor.brand)  // active tab icon color
     }
 }
