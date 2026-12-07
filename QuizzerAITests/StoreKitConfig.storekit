@@ -4,7 +4,51 @@
 
   ],
   "products" : [
-
+    {
+      "displayPrice" : "109.99",
+      "familySharable" : false,
+      "internalID" : "com.quizzerai.pro.lifetime",
+      "localizations" : [
+        {
+          "description" : "Unlimited flashcard scans, on-device AI, and private study — one-time purchase, forever.",
+          "displayName" : "Unlimited Lifetime",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.quizzerai.pro.lifetime",
+      "referenceName" : "Pro Lifetime",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "1.99",
+      "familySharable" : false,
+      "internalID" : "com.quizzerai.scanpack.10",
+      "localizations" : [
+        {
+          "description" : "Add 10 bonus flashcard scans to your account.",
+          "displayName" : "10 Scan Pack",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.quizzerai.scanpack.10",
+      "referenceName" : "Scan Pack 10",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "6.99",
+      "familySharable" : false,
+      "internalID" : "com.quizzerai.scanpack.50",
+      "localizations" : [
+        {
+          "description" : "Add 50 bonus flashcard scans to your account — best value per scan.",
+          "displayName" : "50 Scan Pack",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.quizzerai.scanpack.50",
+      "referenceName" : "Scan Pack 50",
+      "type" : "Consumable"
+    }
   ],
   "settings" : {
     "_applicationInReviewEnabled" : false,
@@ -71,16 +115,22 @@
           "displayPrice" : "49.99",
           "familySharable" : false,
           "groupNumber" : 1,
-          "internalID" : "com.quizzerai.pro.yearly",
-          "introductoryOffer" : null,
+          "internalID" : "com.quizzerai.sub.yearly",
+          "introductoryOffer" : {
+            "internalID" : "yearly-7day-trial",
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P1W",
+            "displayPrice" : "0.00",
+            "numberOfPeriods" : 1
+          },
           "localizations" : [
             {
-              "description" : "Unlimited flashcard scans, on-device AI, and private study — billed annually.",
+              "description" : "Unlimited scans & AI — billed annually.",
               "displayName" : "Unlimited Yearly",
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.quizzerai.pro.yearly",
+          "productID" : "com.quizzerai.sub.yearly",
           "recurringSubscriptionPeriod" : "P1Y",
           "referenceName" : "Pro Yearly",
           "subscriptionGroupID" : "quizzerai-pro",
@@ -93,19 +143,25 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "4.99",
+          "displayPrice" : "2.99",
           "familySharable" : false,
           "groupNumber" : 2,
-          "internalID" : "com.quizzerai.pro.weekly",
-          "introductoryOffer" : null,
+          "internalID" : "com.quizzerai.sub.weekly",
+          "introductoryOffer" : {
+            "internalID" : "weekly-7day-trial",
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P1W",
+            "displayPrice" : "0.00",
+            "numberOfPeriods" : 1
+          },
           "localizations" : [
             {
-              "description" : "Unlimited flashcard scans, on-device AI, and private study — billed weekly.",
+              "description" : "Unlimited scans & AI — billed weekly.",
               "displayName" : "Unlimited Weekly",
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.quizzerai.pro.weekly",
+          "productID" : "com.quizzerai.sub.weekly",
           "recurringSubscriptionPeriod" : "P1W",
           "referenceName" : "Pro Weekly",
           "subscriptionGroupID" : "quizzerai-pro",

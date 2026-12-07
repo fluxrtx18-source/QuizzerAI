@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 @testable import QuizzerAI
 
 // MARK: - ProPlan Tests
@@ -11,8 +12,8 @@ struct ProPlanTests {
     @Test("All plans have non-empty display strings", arguments: ProPlan.allCases)
     func displayStringsNonEmpty(plan: ProPlan) {
         #expect(!plan.title.isEmpty)
-        #expect(!plan.fallbackSubtitle.isEmpty)
-        #expect(!plan.pricePerWeek.isEmpty)
+        #expect(!plan.fallbackPrice.isEmpty)
+        #expect(!plan.fallbackPricePerWeek.isEmpty)
     }
 
     @Test("Yearly plan has a fallback savings badge; weekly plan does not")
@@ -39,18 +40,6 @@ struct ProPlanTests {
         #expect(ProPlan.yearly.weeklyEquivalent < ProPlan.weekly.weeklyEquivalent)
     }
 
-    @Test("Savings fraction exceeds 50 percent vs weekly baseline")
-    func savingsFractionAboveHalf() {
-        let fraction = ProPlan.savingsFraction(vs: .weekly)
-        #expect(fraction > 0.5)
-    }
-
-    @Test("Savings fraction is below 100 percent (sanity check)")
-    func savingsFractionBelow100() {
-        let fraction = ProPlan.savingsFraction(vs: .weekly)
-        #expect(fraction < 1.0)
-    }
-
     // MARK: Identifiable / CaseIterable
 
     @Test("Each plan ID matches its raw value", arguments: ProPlan.allCases)
@@ -58,8 +47,30 @@ struct ProPlanTests {
         #expect(plan.id == plan.rawValue)
     }
 
-    @Test("ProPlan has exactly two cases")
+    @Test("ProPlan has exactly three cases")
     func exactlyCases() {
-        #expect(ProPlan.allCases.count == 2)
+        #expect(ProPlan.allCases.count == 3)
+    }
+}
+
+// MARK: - StoreError Tests
+
+@Suite("StoreError")
+struct StoreErrorTests {
+
+    @Test("productNotFound provides a localizedDescription")
+    func productNotFoundHasDescription() {
+        let error: StoreError = .productNotFound
+        #expect(!error.errorDescription!.isEmpty)
+    }
+
+    @Test("verificationFailed wraps underlying error description")
+    func verificationFailedWrapsDescription() {
+        struct SampleError: LocalizedError {
+            var errorDescription: String? { "underlying issue" }
+        }
+        let error: StoreError = .verificationFailed(SampleError())
+        let desc = error.errorDescription ?? ""
+        #expect(!desc.isEmpty)
     }
 }
