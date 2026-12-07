@@ -260,6 +260,8 @@ struct ScanHomeView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .sensoryFeedback(.selection, trigger: isFlashOn)
+        .sensoryFeedback(.impact(weight: .light), trigger: detectedDocument != nil)
     }
 
     // MARK: - Upgrade Banner (hidden when user is already Pro)
@@ -326,8 +328,9 @@ struct ScanHomeView: View {
             // Pro badge — opens paywall for free users; inert for Pro users (M-19)
             Button { if !store.isPro { activeSheet = .paywall } } label: {
                 HStack(spacing: 6) {
-                    Text("📒")
-                        .font(.callout)
+                    Image(systemName: "crown.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppColor.warning)
                     Text("Pro")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
@@ -618,7 +621,7 @@ private struct FreeCardCounter: View {
                     Circle()
                         .trim(from: 0, to: freeProgress)
                         .stroke(
-                            isZero ? Color(hex: "#FF6B6B") : (isLow ? Color(hex: "#F59E0B") : Color.white),
+                            isZero ? AppColor.destructive : (isLow ? AppColor.warning : Color.white),
                             style: StrokeStyle(lineWidth: 3, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
@@ -631,12 +634,14 @@ private struct FreeCardCounter: View {
                          ? "No free scans left"
                          : "\(freeRemaining) of \(total) free scans remaining")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isZero ? Color(hex: "#FF6B6B") : (isLow ? Color(hex: "#F59E0B") : .white))
+                        .monospacedDigit()
+                        .foregroundStyle(isZero ? AppColor.destructive : (isLow ? AppColor.warning : .white))
 
                     if hasBonus {
                         Text("+ \(bonusScansRemaining) bonus scans")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .monospacedDigit()
+                            .foregroundStyle(AppColor.success)
                     }
                 }
 
@@ -653,7 +658,7 @@ private struct FreeCardCounter: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Capsule().fill(Color(hex: "#10B981")))
+                                .background(Capsule().fill(AppColor.success))
                         }
                         Button(action: onOpenPaywall) {
                             Text("Upgrade")
@@ -662,7 +667,7 @@ private struct FreeCardCounter: View {
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .background(
-                                    Capsule().fill(isZero ? Color(hex: "#FF6B6B") : Color(hex: "#F59E0B"))
+                                    Capsule().fill(isZero ? AppColor.destructive : AppColor.warning)
                                 )
                         }
                     }

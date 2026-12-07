@@ -68,7 +68,7 @@ struct CameraPermissionPrimingView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     BenefitRow(icon: "camera.viewfinder",  text: "Scan any page in seconds")
                     BenefitRow(icon: "lock.fill",          text: "Images stay on your device")
-                    BenefitRow(icon: "sparkles",           text: "AI runs locally — no upload needed")
+                    BenefitRow(icon: "cpu",                text: "AI runs locally — no upload needed")
                 }
                 .padding(.horizontal, 40)
                 .opacity(appeared ? 1 : 0)

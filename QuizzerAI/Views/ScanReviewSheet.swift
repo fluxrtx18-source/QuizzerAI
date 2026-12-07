@@ -31,7 +31,7 @@ struct ScanReviewSheet: View {
             VStack(spacing: 0) {
                 // Header summary strip
                 HStack(spacing: 10) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "doc.text.viewfinder")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(AppColor.brand)
 
@@ -92,7 +92,7 @@ struct ScanReviewSheet: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 52)
                             .background(
-                                selectedCount == 0 ? Color(hex: "#FF6B6B") : AppColor.brand,
+                                selectedCount == 0 ? AppColor.destructive : AppColor.brand,
                                 in: Capsule()
                             )
                     }
@@ -116,6 +116,7 @@ struct ScanReviewSheet: View {
             }
         }
         .interactiveDismissDisabled()
+        .sensoryFeedback(.selection, trigger: selectedIDs)
     }
 
     // MARK: - Actions

@@ -71,6 +71,7 @@ struct CramModeView: View {
                     VStack(spacing: 8) {
                         Text("Card \(currentIndex + 1) of \(cards.count)")
                             .font(.system(size: 24, weight: .black))
+                            .monospacedDigit()
                             .foregroundStyle(AppColor.textPrimary)
                         Text("Tap the card to reveal the answer")
                             .font(.system(size: 15))
@@ -100,6 +101,8 @@ struct CramModeView: View {
         .navigationBarBackButtonHidden(sessionDone)
         .navigationTitle("Cram Mode")
         .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.impact(weight: .light), trigger: isFlipped)
+        .sensoryFeedback(.success, trigger: correctCount)
         .toolbar {
             if !sessionDone, let card = currentCard {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -362,12 +365,13 @@ private struct CramCompletionView: View {
                 .frame(height: 200)
 
                 VStack(spacing: 8) {
-                    Text("Nice work! 🎉")
+                    Text("Session complete")
                         .font(.system(size: 24, weight: .black))
                         .foregroundStyle(AppColor.textPrimary)
 
                     Text("\(correctCount) / \(cards.count) correct")
                         .font(.system(size: 18, weight: .semibold))
+                        .monospacedDigit()
                         .foregroundStyle(AppColor.brand)
 
                     Text("You just studied \(cards.count) cards.")
@@ -416,7 +420,7 @@ private struct CramCompletionView: View {
                     Circle()
                         .fill(AppColor.brand.opacity(0.12))
                         .frame(width: 40, height: 40)
-                    Image(systemName: "sparkles")
+                    Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(AppColor.brand)
                 }

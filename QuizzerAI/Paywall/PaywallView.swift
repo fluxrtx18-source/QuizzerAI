@@ -33,7 +33,7 @@ struct PaywallView: View {
             body: "Unlock unlimited AI flashcard creation from every page you scan"
         ),
         TimelineItem(
-            icon: "sparkles",
+            icon: "cpu",
             title: "Instantly",
             body: "On-device AI processes every scan privately — no cloud, no waiting"
         ),
@@ -406,8 +406,8 @@ struct PaywallView: View {
                         HStack(spacing: 8) {
                             Text(ctaLabel)
                                 .font(.system(size: 17, weight: .bold))
-                            Text(showTrialCTA ? "🎉" : "✨")
-                                .font(.system(size: 17))
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 15, weight: .bold))
                         }
                         if selectedPlan == .lifetime {
                             Text("\(store.displayPrice(for: .lifetime)) · One-time purchase")

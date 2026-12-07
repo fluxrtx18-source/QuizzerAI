@@ -124,6 +124,8 @@ struct AppDemoStepView: View {
             }
         }
         .animation(.easeInOut(duration: 0.36), value: phase)
+        .sensoryFeedback(.impact(weight: .light), trigger: isFlipped)
+        .sensoryFeedback(.impact(weight: .medium), trigger: phase)
         .onAppear { appeared = true }
         .onDisappear {
             advanceTask?.cancel()
@@ -138,7 +140,7 @@ struct AppDemoStepView: View {
         case .samplePage: "See Nori in action"
         case .scanning:   "Scanning sample page…"
         case .studying:   "3 cards ready — tap to flip"
-        case .completed:  "Nice work! 🎉"
+        case .completed:  "Session complete"
         }
     }
 
@@ -335,10 +337,10 @@ struct AppDemoStepView: View {
                     } label: {
                         Label("Again", systemImage: "arrow.counterclockwise")
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Color(hex: "#FF6B6B"))
+                            .foregroundStyle(AppColor.destructive)
                             .frame(maxWidth: .infinity)
                             .frame(height: 48)
-                            .background(Color(hex: "#FF6B6B").opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                            .background(AppColor.destructive.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                     }
 
                     Button {
@@ -346,10 +348,10 @@ struct AppDemoStepView: View {
                     } label: {
                         Label("Got it", systemImage: "checkmark")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .foregroundStyle(AppColor.success)
                             .frame(maxWidth: .infinity)
                             .frame(height: 48)
-                            .background(Color(hex: "#10B981").opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                            .background(AppColor.success.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
                     }
                 }
                 .padding(.horizontal, 24)

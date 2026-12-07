@@ -17,11 +17,11 @@ struct AppleIntelligenceStatusBanner: View {
                 "arrow.down.circle.fill",
                 "Apple Intelligence is downloading",
                 "On-device AI will process your scans automatically as soon as download completes.",
-                Color(hex: "#F59E0B")
+                AppColor.warning
             )
         case .unavailable(.appleIntelligenceNotEnabled):
             return (
-                "sparkles",
+                "cpu",
                 "Enable Apple Intelligence",
                 "Turn on Apple Intelligence in Settings to extract flashcards offline. Manual cards still work.",
                 AppColor.brand
@@ -31,7 +31,7 @@ struct AppleIntelligenceStatusBanner: View {
                 "cpu",
                 "On-device AI unavailable on this device",
                 "QuizzerAI requires an Apple Intelligence–capable iPhone or iPad for automatic extraction.",
-                Color(hex: "#EF4444")
+                AppColor.destructive
             )
         @unknown default:
             return nil

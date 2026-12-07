@@ -90,6 +90,17 @@ enum AppColor {
             ? UIColor.white.withAlphaComponent(0.22)
             : UIColor.white.withAlphaComponent(0.9)
     })
+
+    // MARK: Semantic status colors
+
+    /// Positive confirmation — goal met, "Got it", bonus scans.
+    static let success     = Color(UIColor.systemGreen)
+
+    /// Caution / attention — low scans, streak flame, model warming up.
+    static let warning     = Color(UIColor.systemOrange)
+
+    /// Destructive / error — discard, zero scans left, "Again".
+    static let destructive = Color(UIColor.systemRed)
 }
 
 // MARK: - Accent themes

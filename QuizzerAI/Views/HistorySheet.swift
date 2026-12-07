@@ -112,19 +112,11 @@ struct HistorySheet: View {
     // MARK: - Empty State
 
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "clock.badge.xmark")
-                .font(.system(size: 52))
-                .foregroundStyle(AppColor.brand.opacity(0.45))
-            Text("No scans yet")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(AppColor.textPrimary)
-            Text("Your scan history will appear here.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ContentUnavailableView(
+            "No scans yet",
+            systemImage: "clock.badge.xmark",
+            description: Text("Your scan history will appear here.")
+        )
     }
 
     // MARK: - Deletion

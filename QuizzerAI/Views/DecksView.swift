@@ -190,10 +190,12 @@ struct DecksView: View {
             HStack(spacing: 16) {
                 // Streak flame
                 VStack(spacing: 2) {
-                    Text("🔥")
-                        .font(.system(size: 28))
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(AppColor.warning)
                     Text("\(streak)")
                         .font(.system(size: 18, weight: .black, design: .monospaced))
+                        .monospacedDigit()
                         .foregroundStyle(AppColor.textPrimary)
                     Text(streak == 1 ? "day" : "days")
                         .font(.system(size: 10, weight: .medium))
@@ -214,7 +216,7 @@ struct DecksView: View {
                                 Capsule()
                                     .fill(AppColor.separator)
                                 Capsule()
-                                    .fill(streakManager.goalReached ? Color(hex: "#10B981") : AppColor.brand)
+                                    .fill(streakManager.goalReached ? AppColor.success : AppColor.brand)
                                     .frame(width: geo.size.width * streakManager.dailyProgress)
                                     .animation(.spring(response: 0.5), value: streakManager.dailyProgress)
                             }
@@ -223,14 +225,15 @@ struct DecksView: View {
 
                         Text("\(streakManager.todayReviewCount)/\(streakManager.dailyGoal)")
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(streakManager.goalReached ? Color(hex: "#10B981") : AppColor.brand)
+                            .monospacedDigit()
+                            .foregroundStyle(streakManager.goalReached ? AppColor.success : AppColor.brand)
                             .frame(width: 44, alignment: .trailing)
                     }
 
                     if streakManager.goalReached {
-                        Text("Goal reached! 🎉")
+                        Label("Daily goal met", systemImage: "checkmark.circle.fill")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#10B981"))
+                            .foregroundStyle(AppColor.success)
                     }
                 }
             }
@@ -415,19 +418,11 @@ struct DecksView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "books.vertical.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(AppColor.brand.opacity(0.5))
-            Text("No classes yet")
-                .font(.title3.weight(.semibold))
-            Text("Tap + to create your first class and start scanning.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
-        }
-        .frame(maxHeight: .infinity)
+        ContentUnavailableView(
+            "No classes yet",
+            systemImage: "books.vertical.fill",
+            description: Text("Tap + to create your first class and start scanning.")
+        )
     }
 
     // MARK: - Add Button

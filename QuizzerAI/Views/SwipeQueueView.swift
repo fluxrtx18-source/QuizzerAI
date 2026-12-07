@@ -90,9 +90,11 @@ struct SwipeQueueView: View {
             Spacer()
             Text("\(cards.count) left")
                 .font(.caption.weight(.medium))
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 16)
+        .sensoryFeedback(.impact(weight: .light), trigger: cards.count)
     }
 
     @ViewBuilder

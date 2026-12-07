@@ -102,6 +102,7 @@ struct ProfileView: View {
             guard !Task.isCancelled else { return }
             studiedCards = count
         }
+        .sensoryFeedback(.selection, trigger: accentThemeRaw)
     }
 
     // MARK: - Avatar Header
