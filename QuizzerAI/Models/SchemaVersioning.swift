@@ -3,205 +3,127 @@ import Foundation
 
 // MARK: - Schema V1 (initial release)
 //
-// Captures the exact model shape shipped in v1.0 so SwiftData can diff schemas
-// when a future V2 is added.
+// The `models` array lists the RUNTIME @Model types — NOT nested frozen
+// snapshots. Having multiple @Model classes that share the same entity name
+// (e.g. a nested SchemaV1.StudyClass and the top-level StudyClass) causes
+// SwiftData to register duplicate entity names and fail with a fatal cast
+// error when fetching. Only the runtime types should carry the @Model macro.
 //
-// ⚠️ IMPORTANT: These nested @Model classes are FROZEN SNAPSHOTS of the v1.0
-// models. They must NEVER be modified once a V2 schema exists — SwiftData uses
-// them as the "before" image in its diff. If you need to change a model, create
-// SchemaV2 with the updated shape and add a MigrationStage to the plan.
+// For lightweight migrations (additive changes), SwiftData reads the stored
+// Core Data schema metadata to determine what the store looked like at V1.
+// It compares that stored schema against the current model shape and applies
+// the necessary column additions automatically — no frozen snapshot required.
 //
-// The live model types (StudyClass, Deck, Flashcard) are used by the rest of
-// the app and evolve freely — only the versioned snapshots are frozen.
+// ⚠️  If a future version requires a *custom* (non-lightweight) migration,
+// add a SchemaV3 here with runtime types, write a custom MigrationStage, and
+// update QuizzerAIMigrationPlan. Do NOT add nested @Model snapshots.
 
 enum SchemaV1: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
 
+    /// Points at the runtime model types. SwiftData uses the stored schema
+    /// metadata (not a frozen snapshot) to diff V1 → V2.
     static var models: [any PersistentModel.Type] {
-        [V1StudyClass.self, V1Deck.self, V1Flashcard.self]
-    }
-
-    // ── Frozen model: StudyClass ──────────────────────────────────────
-    @Model
-    final class V1StudyClass {
-        @Attribute(.unique) var id: UUID
-        var name: String
-        var subject: String
-        var colorHex: String
-        var createdAt: Date
-
-        @Relationship(deleteRule: .cascade, inverse: \V1Deck.studyClass)
-        var decks: [V1Deck] = []
-
-        init(name: String, subject: String = "", colorHex: String = "#8552F2") {
-            self.id = UUID()
-            self.name = name
-            self.subject = subject
-            self.colorHex = colorHex
-            self.createdAt = Date()
-        }
-    }
-
-    // ── Frozen model: Deck ────────────────────────────────────────────
-    @Model
-    final class V1Deck {
-        @Attribute(.unique) var id: UUID
-        var title: String
-        var createdAt: Date
-        var lastStudiedAt: Date?
-
-        var studyClass: V1StudyClass?
-
-        @Relationship(deleteRule: .cascade, inverse: \V1Flashcard.deck)
-        var flashcards: [V1Flashcard] = []
-
-        init(title: String) {
-            self.id = UUID()
-            self.title = title
-            self.createdAt = Date()
-        }
-    }
-
-    // ── Frozen model: Flashcard ───────────────────────────────────────
-    @Model
-    final class V1Flashcard {
-        @Attribute(.unique) var id: UUID
-        var capturedAt: Date
-        var stateRawValue: String
-
-        @Attribute(.externalStorage) var rawPhotoData: Data?
-        var thumbnailData: Data?
-
-        var question: String?
-        var answer: String?
-        var explanation: String?
-        var difficulty: Int?
-
-        var reviewCount: Int
-        var correctCount: Int
-        var lastReviewedAt: Date?
-
-        var deck: V1Deck?
-
-        init(rawPhotoData: Data? = nil) {
-            self.id = UUID()
-            self.capturedAt = Date()
-            self.stateRawValue = "pending"
-            self.rawPhotoData = rawPhotoData
-            self.reviewCount = 0
-            self.correctCount = 0
-        }
+        [StudyClass.self, Deck.self, Flashcard.self]
     }
 }
 
-// MARK: - Schema V2 (tags on Flashcard)
-//
-// Adds `tags: [String]` to Flashcard. All other models are unchanged but must
-// still be present so SwiftData can build a complete schema graph for the diff.
-//
-// ⚠️ FROZEN: Once a V3 exists, never modify these V2 snapshots.
+// MARK: - Schema V2 (adds tags: [String] to Flashcard)
 
 enum SchemaV2: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(2, 0, 0) }
 
     static var models: [any PersistentModel.Type] {
-        [V2StudyClass.self, V2Deck.self, V2Flashcard.self]
+        [StudyClass.self, Deck.self, Flashcard.self]
     }
+}
 
-    // ── Frozen model: StudyClass (unchanged from V1) ─────────────────
-    @Model
-    final class V2StudyClass {
-        @Attribute(.unique) var id: UUID
-        var name: String
-        var subject: String
-        var colorHex: String
-        var createdAt: Date
+// MARK: - Schema V3 (adds spaced repetition fields to Flashcard)
 
-        @Relationship(deleteRule: .cascade, inverse: \V2Deck.studyClass)
-        var decks: [V2Deck] = []
+enum SchemaV3: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(3, 0, 0) }
 
-        init(name: String, subject: String = "", colorHex: String = "#8552F2") {
-            self.id = UUID()
-            self.name = name
-            self.subject = subject
-            self.colorHex = colorHex
-            self.createdAt = Date()
-        }
+    static var models: [any PersistentModel.Type] {
+        [StudyClass.self, Deck.self, Flashcard.self]
     }
+}
 
-    // ── Frozen model: Deck (unchanged from V1) ───────────────────────
-    @Model
-    final class V2Deck {
-        @Attribute(.unique) var id: UUID
-        var title: String
-        var createdAt: Date
-        var lastStudiedAt: Date?
+// MARK: - Schema V4 (adds database indexes)
+//
+// Adds #Index macros to Flashcard (stateRawValue, nextReviewDate, capturedAt),
+// Deck (createdAt), and StudyClass (createdAt). Index additions are always a
+// lightweight migration — no data is changed, SQLite simply creates the B-tree
+// index entries from the existing rows.
 
-        var studyClass: V2StudyClass?
+enum SchemaV4: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(4, 0, 0) }
 
-        @Relationship(deleteRule: .cascade, inverse: \V2Flashcard.deck)
-        var flashcards: [V2Flashcard] = []
-
-        init(title: String) {
-            self.id = UUID()
-            self.title = title
-            self.createdAt = Date()
-        }
-    }
-
-    // ── Frozen model: Flashcard (V2 — added `tags`) ──────────────────
-    @Model
-    final class V2Flashcard {
-        @Attribute(.unique) var id: UUID
-        var capturedAt: Date
-        var stateRawValue: String
-
-        @Attribute(.externalStorage) var rawPhotoData: Data?
-        var thumbnailData: Data?
-
-        var question: String?
-        var answer: String?
-        var explanation: String?
-        var difficulty: Int?
-
-        var reviewCount: Int
-        var correctCount: Int
-        var lastReviewedAt: Date?
-
-        // ✨ NEW in V2: user-assigned tags for filtering and organisation.
-        // Stored as a Transformable array — SwiftData serialises [String]
-        // automatically via NSSecureCoding.
-        var tags: [String] = []
-
-        var deck: V2Deck?
-
-        init(rawPhotoData: Data? = nil) {
-            self.id = UUID()
-            self.capturedAt = Date()
-            self.stateRawValue = "pending"
-            self.rawPhotoData = rawPhotoData
-            self.reviewCount = 0
-            self.correctCount = 0
-        }
+    static var models: [any PersistentModel.Type] {
+        [StudyClass.self, Deck.self, Flashcard.self]
     }
 }
 
 // MARK: - Migration Plan
+//
+// All V1→V4 changes are purely additive (new columns with defaults, new indexes).
+// QuizzerAIMigrationPlan is defined below for documentation and future extension,
+// but it is NOT passed to ModelContainer in QuizzerAIApp.swift.
+//
+// ⚠️  iOS 26 behaviour change: NSLightweightMigrationStage now asserts that the
+// fromVersion and toVersion of every stage have DIFFERENT entity checksums.
+// All VersionedSchemas here point at the same live runtime types, producing
+// identical fingerprints, which previously crashed the app at launch with
+// "Duplicate version checksums detected". SwiftData's inferred lightweight
+// migration (no plan) handles additive-only schemas correctly and avoids this.
+//
+// Re-introduce migrationPlan: QuizzerAIMigrationPlan.self in QuizzerAIApp ONLY
+// if a future version requires a custom stage — at that point EVERY VersionedSchema
+// involved in the custom stage MUST use frozen nested @Model snapshots, not live
+// runtime types, so each schema version produces a distinct checksum.
+//
+// ⚠️  DANGER — Adding a V5 custom stage (rename, type change, data transform):
+//
+//   1. You MUST introduce frozen snapshot types for EVERY version involved in the
+//      custom stage (SchemaV_old AND SchemaV_new). Do NOT point a custom stage at
+//      the live runtime types — identical checksums will crash ModelContainer.init().
+//
+//   2. The `schemas` array MUST list every intermediate version. Skipping a version
+//      identifier (e.g. going V1 → V5 with nothing in between) makes SwiftData
+//      unable to construct the migration path and falls back to deleting the store.
+//
+//   3. Unit-test assertion: when you add a custom stage, add a corresponding test
+//      in QuizzerAITests that creates a ModelContainer with an in-memory store at
+//      the *old* schema version, inserts known records, runs the migration, and
+//      asserts the records are present and correctly transformed in the *new* schema.
+//      Without this test, silent data loss during migration is undetectable until
+//      a user files a bug report. See Apple's MigrationTests template for the pattern.
+//
+//   4. App Store distribution: custom migrations run on the main thread during
+//      ModelContainer.init(). Keep them fast (<200 ms). Offload heavy data transforms
+//      to a BGProcessingTask and show an "upgrading" spinner in the UI if needed.
 
 enum QuizzerAIMigrationPlan: SchemaMigrationPlan {
+
+    /// Ordered list of all schema versions. SwiftData walks this list to determine
+    /// the migration path from the stored version to the current (last) version.
     static var schemas: [any VersionedSchema.Type] {
-        [SchemaV1.self, SchemaV2.self]
+        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self]
     }
 
+    /// One lightweight stage per hop. No custom stages — all changes are additive.
+    ///
+    /// Stage ordering: V1 → V2 (adds tags) → V3 (adds SM-2 fields) → V4 (adds indexes).
+    /// A user upgrading from V1 directly to V4 will have all three stages applied in
+    /// sequence, ensuring column additions happen in the correct dependency order.
     static var stages: [MigrationStage] {
-        [migrateV1toV2]
+        [
+            // V1 → V2: adds `tags: [String] = []` to Flashcard
+            .lightweight(fromVersion: SchemaV1.self, toVersion: SchemaV2.self),
+            // V2 → V3: adds `easeFactor`, `intervalDays`, `nextReviewDate` to Flashcard
+            .lightweight(fromVersion: SchemaV2.self, toVersion: SchemaV3.self),
+            // V3 → V4: adds #Index on Flashcard(stateRawValue, nextReviewDate, capturedAt),
+            //           Deck(createdAt), StudyClass(createdAt)
+            .lightweight(fromVersion: SchemaV3.self, toVersion: SchemaV4.self),
+        ]
     }
-
-    // V1 → V2: Adds `tags: [String] = []` to Flashcard.
-    // This is a pure additive change (new column with a default) so
-    // lightweight migration handles it automatically — no custom code needed.
-    static let migrateV1toV2 = MigrationStage.lightweight(
-        fromVersion: SchemaV1.self,
-        toVersion: SchemaV2.self
-    )
 }

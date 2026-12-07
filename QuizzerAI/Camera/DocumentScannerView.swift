@@ -18,10 +18,16 @@ struct DocumentScannerView: UIViewControllerRepresentable {
     var replacementCard: Flashcard? = nil
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var store: StoreManager
+    @Environment(StoreManager.self) private var store
 
     // Called back with the count of pages saved (1 in replacement mode).
     var onComplete: ((Int) -> Void)?
+    /// Called when the free-tier limit was hit during a batch scan.
+    /// The presenting view should use this to show the paywall.
+    var onLimitHit: (() -> Void)?
+    /// Called when a SwiftData save fails so the presenting view can surface an alert.
+    /// Replaces the silent `onComplete?(0)` that previously swallowed save errors.
+    var onError: ((Error) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -30,7 +36,9 @@ struct DocumentScannerView: UIViewControllerRepresentable {
             modelContext: modelContext,
             dismiss: dismiss,
             store: store,
-            onComplete: onComplete
+            onComplete: onComplete,
+            onLimitHit: onLimitHit,
+            onError: onError
         )
     }
 
@@ -55,6 +63,8 @@ struct DocumentScannerView: UIViewControllerRepresentable {
         private let dismiss: DismissAction
         private let store: StoreManager
         private let onComplete: ((Int) -> Void)?
+        private let onLimitHit: (() -> Void)?
+        private let onError: ((Error) -> Void)?
 
         init(
             deck: Deck,
@@ -62,7 +72,9 @@ struct DocumentScannerView: UIViewControllerRepresentable {
             modelContext: ModelContext,
             dismiss: DismissAction,
             store: StoreManager,
-            onComplete: ((Int) -> Void)?
+            onComplete: ((Int) -> Void)?,
+            onLimitHit: (() -> Void)?,
+            onError: ((Error) -> Void)?
         ) {
             self.deck = deck
             self.replacementCard = replacementCard
@@ -70,6 +82,8 @@ struct DocumentScannerView: UIViewControllerRepresentable {
             self.dismiss = dismiss
             self.store = store
             self.onComplete = onComplete
+            self.onLimitHit = onLimitHit
+            self.onError = onError
         }
 
         func documentCameraViewController(
@@ -99,7 +113,7 @@ struct DocumentScannerView: UIViewControllerRepresentable {
                     onComplete?(1)
                 } catch {
                     AppLog.camera.warning("DocumentScanner rescan save failed: \(error.localizedDescription, privacy: .public)")
-                    onComplete?(0)
+                    onError?(error)
                 }
             } else {
                 // ── Normal mode ───────────────────────────────────────────────
@@ -112,32 +126,91 @@ struct DocumentScannerView: UIViewControllerRepresentable {
                 // until AFTER `modelContext.save()` succeeds — matching the safe
                 // pattern in ScanHomeView's gallery-import path.
                 var saved = 0
-                var freeCardsQueued = 0
+                var freeCardsQueued  = 0   // shadow counter for free-tier draws
+                var bonusCardsQueued = 0   // shadow counter for bonus-scan draws
+                var hitFreeLimit = false   // true only when loop stopped due to the gate
                 for pageIndex in 0 ..< scan.pageCount {
-                    let canCreate = store.isPro || (store.freeCardsRemaining - freeCardsQueued) > 0
-                    guard canCreate else { break }
+                    // Early exit: once the free-tier limit is hit (set inside the
+                    // autoreleasepool closure below), skip remaining pages without
+                    // allocating any new UIImage bitmaps. The `break` must live
+                    // outside the closure because `break` is unavailable inside an
+                    // autoreleasepool body (closures cannot propagate control flow).
+                    if hitFreeLimit { break }
 
-                    let image = scan.imageOfPage(at: pageIndex)
-                    guard let data = image.jpegData(compressionQuality: 0.8) else { continue }
+                    // autoreleasepool releases each page's decoded UIImage bitmap
+                    // before the next page is fetched. Without it, VNDocumentCameraScan
+                    // holds all decoded frames in the autorelease pool until the loop
+                    // exits — a 20-page scan can briefly peak at 100–300 MB of live
+                    // bitmaps on older devices (3 GB RAM), risking a jetsam OOM kill
+                    // mid-encode. The pool ensures each 5–15 MB frame is reclaimed
+                    // before its successor is allocated.
+                    autoreleasepool {
+                        // Gate: allow the page if Pro, still has free cards, or has bonus scans.
+                        // Both counters shadow in-batch draws so a user with exactly N remaining
+                        // slots can't scan N+1 pages before any Keychain write fires.
+                        let freeAvailable  = (store.freeCardsRemaining  - freeCardsQueued)  > 0
+                        let bonusAvailable = (store.bonusScansRemaining - bonusCardsQueued) > 0
+                        let canCreate = store.isPro || freeAvailable || bonusAvailable
+                        // `return` exits the autoreleasepool closure (not the for-loop).
+                        // `hitFreeLimit = true` carries the signal out so the outer
+                        // `if hitFreeLimit { break }` fires on the next iteration.
+                        guard canCreate else { hitFreeLimit = true; return }
 
-                    let card = Flashcard(rawPhotoData: data)
-                    card.deck = deck
-                    deck.flashcards.append(card)
-                    modelContext.insert(card)
-                    if !store.isPro { freeCardsQueued += 1 }
-                    saved += 1
+                        let image = scan.imageOfPage(at: pageIndex)
+                        // JPEG encoding can fail on corrupted capture data — `return` skips
+                        // the page but does NOT set hitFreeLimit, so we don't falsely trigger
+                        // the paywall when the shortfall was caused by a bad image.
+                        guard let data = image.jpegData(compressionQuality: 0.8) else { return }
+
+                        let card = Flashcard(rawPhotoData: data)
+                        card.deck = deck
+                        deck.flashcards.append(card)
+                        modelContext.insert(card)
+                        // Track which quota pool this page draws from so we call
+                        // consumeFreeCard() the right number of times after save.
+                        // consumeFreeCard() handles priority internally (free first, then bonus).
+                        if !store.isPro {
+                            if freeAvailable { freeCardsQueued += 1 }
+                            else             { bonusCardsQueued += 1 }
+                        }
+                        saved += 1
+                    } // end autoreleasepool
                 }
 
                 do {
                     try modelContext.save()
-                    // Consume free cards AFTER successful save so the Keychain
-                    // counter stays in sync with persisted cards. If save fails,
-                    // no free cards are wasted.
-                    for _ in 0 ..< freeCardsQueued { store.consumeFreeCard() }
+                    // Consume AFTER successful save so Keychain counters stay in sync
+                    // with persisted cards. consumeFreeCard() debits free cards first,
+                    // then bonus scans — matching the gate logic above.
+                    for _ in 0 ..< freeCardsQueued  { store.consumeFreeCard() }
+                    for _ in 0 ..< bonusCardsQueued { store.consumeFreeCard() }
                     onComplete?(saved)
                 } catch {
                     AppLog.camera.warning("DocumentScanner save failed: \(error.localizedDescription, privacy: .public)")
-                    onComplete?(0)
+                    // Rollback removes the inserted-but-unsaved Flashcard objects from
+                    // the in-memory model graph. Without this, they remain as phantom
+                    // objects: visible to @Query results but absent from the persistent
+                    // store, causing duplicate-card ghosts after the next successful save.
+                    modelContext.rollback()
+                    onError?(error)
+                }
+
+                let hitLimit = !store.isPro && hitFreeLimit
+                if hitLimit {
+                    // Dismiss first, then surface the paywall after a short delay so
+                    // UIKit has finished tearing down the scanner sheet before a new
+                    // sheet is presented. Using Task keeps us on the main actor and
+                    // makes the delay cancellation-aware — unlike DispatchQueue.asyncAfter.
+                    dismiss()
+                    Task { @MainActor in
+                        do {
+                            try await Task.sleep(for: .milliseconds(400))
+                        } catch {
+                            return  // Task cancelled — do not surface the paywall
+                        }
+                        onLimitHit?()
+                    }
+                    return
                 }
             }
 

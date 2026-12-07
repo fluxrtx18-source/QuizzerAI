@@ -3,6 +3,8 @@ import SwiftData
 
 @Model
 final class StudyClass {
+    #Index<StudyClass>([\.createdAt])
+
     @Attribute(.unique) var id: UUID
     var name: String
     var subject: String
@@ -12,12 +14,12 @@ final class StudyClass {
     @Relationship(deleteRule: .cascade, inverse: \Deck.studyClass)
     var decks: [Deck] = []
 
-    init(name: String, subject: String = "", colorHex: String = "#8552F2") {
+    init(name: String, subject: String = "", colorHex: String = "#14B8A6") {
         self.id = UUID()
         self.name = name
         self.subject = subject
         self.colorHex = colorHex
-        self.createdAt = Date()
+        self.createdAt = Date.now
     }
 
     /// Sum of pending counts across all decks — avoids materialising a flat array.
