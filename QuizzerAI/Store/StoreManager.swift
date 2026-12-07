@@ -1,5 +1,6 @@
 import StoreKit
 import Foundation
+import FoundationModels
 import os
 // `import Observation` omitted — @Observable / @ObservationIgnored are available
 // through the default module in iOS 17+. Explicit import is redundant and in the
@@ -19,6 +20,16 @@ import os
 final class StoreManager {
 
     // MARK: - Observable State
+
+    /// `false` only on hardware that can never run Apple Intelligence. Every paid product sells
+    /// AI scanning, so purchases are refused there (App Review 2.1 / 3.1.1). Settable in tests.
+    @ObservationIgnored var isAIDeviceEligible: () -> Bool = {
+        if case .unavailable(.deviceNotEligible) = SystemLanguageModel.default.availability { return false }
+        return true
+    }
+
+    /// `true` when paywall CTAs must stay disabled because AI scanning cannot work on this device.
+    var purchasesBlockedByAI: Bool { !isAIDeviceEligible() }
 
     /// `true` when the user has an active Pro entitlement.
     private(set) var isPro = false
@@ -400,6 +411,7 @@ final class StoreManager {
         // guard, a cold-launch tap (before loadProducts() returns) always hits
         // products[plan] == nil and throws productNotFound even though products will be
         // available once startup completes. No-op if startupTask is already done.
+        guard !purchasesBlockedByAI else { throw StoreError.aiDeviceNotEligible }
         await startupTask?.value
         guard let product = products[plan] else { throw StoreError.productNotFound }
 
@@ -427,6 +439,7 @@ final class StoreManager {
     // MARK: - Scan Pack Purchase
 
     func purchaseScanPack(_ pack: ScanPack) async throws -> PurchaseOutcome {
+        guard !purchasesBlockedByAI else { throw StoreError.aiDeviceNotEligible }
         await startupTask?.value
         guard let product = scanPackProducts[pack] else {
             throw StoreError.productNotFound
@@ -601,6 +614,8 @@ enum StoreError: LocalizedError {
     /// free page scans and has no bonus scans remaining. The caller should surface
     /// the paywall instead of attempting to create or process the card.
     case scanLimitReached
+    /// Thrown by `purchase(_:)` / `purchaseScanPack(_:)` on hardware without Apple Intelligence.
+    case aiDeviceNotEligible
 
     var errorDescription: String? {
         switch self {
@@ -610,6 +625,8 @@ enum StoreError: LocalizedError {
             return "Purchase could not be verified: \(error.localizedDescription)"
         case .scanLimitReached:
             return "You've used all 5 free page scans. Upgrade to Pro for unlimited scans."
+        case .aiDeviceNotEligible:
+            return String(localized: "Purchases are turned off on this device.")
         }
     }
 }

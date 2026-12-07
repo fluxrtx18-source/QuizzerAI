@@ -32,6 +32,10 @@ struct WinBackOfferView: View {
                     .padding(.horizontal, 22)
                     .padding(.top, 12)
 
+                AppleIntelligenceStatusBanner(showsPurchaseNote: true)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 12)
+
                 welcomeBack
                     .padding(.top, 20)
                     .padding(.bottom, 24)
@@ -279,7 +283,7 @@ struct WinBackOfferView: View {
             )
             .shadow(color: AppColor.brand.opacity(0.3), radius: 12, y: 6)
         }
-        .disabled(isPurchasing || !store.productsReady)
+        .disabled(isPurchasing || !store.productsReady || store.purchasesBlockedByAI)
         .scaleEffect((isPurchasing || !store.productsReady) ? 0.97 : 1)
         .animation(.easeInOut(duration: 0.15), value: isPurchasing)
         .animation(.easeInOut(duration: 0.15), value: store.productsReady)

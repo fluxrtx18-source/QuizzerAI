@@ -8,6 +8,9 @@ import FoundationModels
 /// Apple Intelligence is downloading, disabled in Settings, or unsupported.
 struct AppleIntelligenceStatusBanner: View {
 
+    /// Paywalls set this to explain why their purchase buttons are disabled.
+    var showsPurchaseNote = false
+
     private var status: (icon: String, title: String, subtitle: String, tint: Color)? {
         switch SystemLanguageModel.default.availability {
         case .available:
@@ -47,13 +50,19 @@ struct AppleIntelligenceStatusBanner: View {
                     .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(info.title)
+                    // LocalizedStringKey: Text(String) would skip the string catalog.
+                    Text(LocalizedStringKey(info.title))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColor.textPrimary)
-                    Text(info.subtitle)
+                    Text(LocalizedStringKey(info.subtitle))
                         .font(.caption)
                         .foregroundStyle(AppColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if showsPurchaseNote, case .unavailable(.deviceNotEligible) = SystemLanguageModel.default.availability {
+                        Text("Purchases are turned off on this device.")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(info.tint)
+                    }
                 }
 
                 Spacer(minLength: 0)

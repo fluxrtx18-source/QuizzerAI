@@ -36,6 +36,9 @@ struct ScanPackSheet: View {
                     header
                         .padding(.top, 12)
 
+                    AppleIntelligenceStatusBanner(showsPurchaseNote: true)
+                        .padding(.horizontal, 20)
+
                     // Pack cards
                     VStack(spacing: 14) {
                         ForEach(ScanPack.allCases) { pack in
@@ -225,7 +228,7 @@ struct ScanPackSheet: View {
             }
         }
         .buttonStyle(.plain)
-        .disabled(isPurchasing != nil)
+        .disabled(isPurchasing != nil || store.purchasesBlockedByAI)
         .accessibilityLabel("\(pack.title), \(store.displayPrice(for: pack))")
         .accessibilityHint("Purchase \(pack.scanCount) additional scans")
     }
