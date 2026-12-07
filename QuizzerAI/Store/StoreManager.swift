@@ -126,6 +126,10 @@ final class StoreManager {
     nonisolated static let freeCardLimit = freeScanLimit
 
     private(set) var freeCardsUsed: Int
+    /// Tracks whether the most recent debit drew from `bonusScansRemaining` so
+    /// `refundScanSlot()` restores the exact pool that was charged.
+    private var lastDebitedPoolWasBonus: Bool = false
+
     var freeCardsRemaining: Int { max(0, Self.freeCardLimit - freeCardsUsed) }
     var freeScansRemaining: Int { freeCardsRemaining }
 
@@ -133,11 +137,28 @@ final class StoreManager {
         guard !isPro else { return }
         if freeCardsUsed < Self.freeCardLimit {
             freeCardsUsed = min(freeCardsUsed + 1, Self.freeCardLimit)
+            lastDebitedPoolWasBonus = false
             KeychainHelper.setInt(freeCardsUsed, forKey: UserDefaultsKeys.freeCardsUsed)
         } else if bonusScansRemaining > 0 {
             bonusScansRemaining -= 1
+            lastDebitedPoolWasBonus = true
             KeychainHelper.setInt(bonusScansRemaining, forKey: UserDefaultsKeys.bonusScansRemaining)
         }
+    }
+
+    /// Refunds 1 scan credit when an on-device OCR pass fails or detects an unreadable
+    /// page (< 50 chars), so blurry/blank scans never burn the user's quota.
+    func refundScanSlot() {
+        guard !isPro else { return }
+        if lastDebitedPoolWasBonus {
+            bonusScansRemaining += 1
+            lastDebitedPoolWasBonus = false
+            KeychainHelper.setInt(bonusScansRemaining, forKey: UserDefaultsKeys.bonusScansRemaining)
+        } else if freeCardsUsed > 0 {
+            freeCardsUsed = max(0, freeCardsUsed - 1)
+            KeychainHelper.setInt(freeCardsUsed, forKey: UserDefaultsKeys.freeCardsUsed)
+        }
+        AppLog.store.info("Refunded 1 scan credit after unreadable/failed OCR")
     }
 
     // MARK: - Bonus Scans (Consumable Packs)

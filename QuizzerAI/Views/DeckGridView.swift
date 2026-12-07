@@ -27,6 +27,32 @@ private enum DeckGridActiveSheet: Identifiable {
     }
 }
 
+// MARK: - Card Filter
+
+enum DeckCardFilter: String, CaseIterable, Identifiable {
+    case all, pending, hard, mastered
+
+    var id: String { rawValue }
+
+    var label: LocalizedStringKey {
+        switch self {
+        case .all:      "All"
+        case .pending:  "Pending"
+        case .hard:     "Hard"
+        case .mastered: "Mastered"
+        }
+    }
+
+    func matches(_ card: Flashcard) -> Bool {
+        switch self {
+        case .all:      true
+        case .pending:  card.state == .pending || card.state == .failed
+        case .hard:     (card.difficulty ?? 0) >= 4
+        case .mastered: card.state == .active && card.reviewCount >= 2
+        }
+    }
+}
+
 struct DeckGridView: View {
     let deck: Deck
     @Environment(\.modelContext) private var modelContext
@@ -42,6 +68,8 @@ struct DeckGridView: View {
     @State private var toastTask: Task<Void, Never>?
 
     @State private var sortedCards: [Flashcard] = []
+    @State private var searchText: String = ""
+    @State private var selectedFilter: DeckCardFilter = .all
     @State private var activeSheet: DeckGridActiveSheet?
     @State private var cardToDelete: Flashcard?
     @State private var deleteError: IdentifiableError?
@@ -57,13 +85,27 @@ struct DeckGridView: View {
         [GridItem(.adaptive(minimum: horizontalSizeClass == .regular ? 210 : 104), spacing: 12)]
     }
 
+    private var filteredCards: [Flashcard] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return sortedCards.filter { card in
+            guard selectedFilter.matches(card) else { return false }
+            guard !query.isEmpty else { return true }
+            return (card.question?.localizedCaseInsensitiveContains(query) ?? false)
+                || (card.answer?.localizedCaseInsensitiveContains(query) ?? false)
+                || (card.explanation?.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             Color("BG").ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 16) {
                     deckHeader
+                    if cachedTotalCount > 0 {
+                        filterStrip
+                    }
                     cardGrid
                 }
                 .padding(.horizontal, 20)
@@ -75,6 +117,8 @@ struct DeckGridView: View {
         }
         .navigationTitle(deck.title)
         .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $searchText, prompt: "Search cards")
+        .sensoryFeedback(.selection, trigger: selectedFilter)
         .toolbar { toolbarContent }
         // Single sheet modifier driven by DeckGridActiveSheet avoids the SwiftUI
         // race where two Bool flags flipping in the same run loop cause only the
@@ -210,9 +254,57 @@ struct DeckGridView: View {
         }
     }
 
+    private var filterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(DeckCardFilter.allCases) { filter in
+                    let isSelected = selectedFilter == filter
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            selectedFilter = filter
+                        }
+                    } label: {
+                        Text(filter.label)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(isSelected ? AppColor.onBrand : AppColor.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? AnyShapeStyle(AppColor.brand) : AnyShapeStyle(.ultraThinMaterial),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(
+                                        isSelected ? Color.clear : AppColor.separator,
+                                        lineWidth: 1
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     private var cardGrid: some View {
-        LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(sortedCards) { card in
+        let visibleCards = filteredCards
+        if visibleCards.isEmpty, cachedTotalCount > 0 {
+            if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ContentUnavailableView.search(text: searchText)
+                    .padding(.top, 32)
+            } else {
+                ContentUnavailableView(
+                    "No matching cards",
+                    systemImage: "line.3.horizontal.decrease.circle",
+                    description: Text("Try a different filter or search term.")
+                )
+                .padding(.top, 32)
+            }
+        } else {
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(visibleCards) { card in
                 // Button (not onTapGesture) so VoiceOver and keyboard navigation
                 // can activate each card cell. buttonStyle(.plain) preserves the
                 // custom FlashcardThumbnail visual — no default button chrome.
@@ -239,6 +331,7 @@ struct DeckGridView: View {
                     }
                 }
             }
+        }
         }
     }
 

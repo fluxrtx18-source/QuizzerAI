@@ -168,4 +168,62 @@ struct FreeTierTests {
         let keychainValue = KeychainHelper.getInt(forKey: UserDefaultsKeys.freeCardsUsed)
         #expect(keychainValue == 7)
     }
+
+    // MARK: - Automatic Scan Refund on Failed OCR
+
+    @Test("refundScanSlot restores free scan pool and never goes below zero")
+    func refundRestoresFreePool() {
+        let store = StoreManager()
+        store.consumeFreeCard()
+        #expect(store.freeCardsUsed == 1)
+
+        store.refundScanSlot()
+        #expect(store.freeCardsUsed == 0)
+        #expect(store.freeCardsRemaining == StoreManager.freeScanLimit)
+
+        // Calling refund again at 0 must not underflow
+        store.refundScanSlot()
+        #expect(store.freeCardsUsed == 0)
+    }
+
+    @Test("refundScanSlot restores bonus scan pool when bonus pool was debited")
+    func refundRestoresBonusPool() {
+        let store = StoreManager()
+        for _ in 0 ..< StoreManager.freeScanLimit {
+            store.consumeFreeCard()
+        }
+        store.creditBonusScans(3)
+        store.consumeFreeCard()
+        #expect(store.bonusScansRemaining == 2)
+
+        store.refundScanSlot()
+        #expect(store.bonusScansRemaining == 3)
+        #expect(store.freeCardsUsed == StoreManager.freeScanLimit)
+    }
+
+    @Test("DeckCardFilter matches pending, hard, and mastered cards accurately")
+    func deckCardFilterMatches() {
+        let pendingCard = Flashcard()
+        pendingCard.state = .pending
+
+        let hardCard = Flashcard()
+        hardCard.state = .active
+        hardCard.difficulty = 5
+        hardCard.reviewCount = 1
+
+        let masteredCard = Flashcard()
+        masteredCard.state = .active
+        masteredCard.difficulty = 2
+        masteredCard.reviewCount = 3
+
+        #expect(DeckCardFilter.all.matches(pendingCard))
+        #expect(DeckCardFilter.pending.matches(pendingCard))
+        #expect(!DeckCardFilter.pending.matches(hardCard))
+
+        #expect(DeckCardFilter.hard.matches(hardCard))
+        #expect(!DeckCardFilter.hard.matches(masteredCard))
+
+        #expect(DeckCardFilter.mastered.matches(masteredCard))
+        #expect(!DeckCardFilter.mastered.matches(hardCard))
+    }
 }

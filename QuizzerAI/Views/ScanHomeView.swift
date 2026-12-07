@@ -230,6 +230,10 @@ struct ScanHomeView: View {
                 reviewDeckTitle = (targetDeck ?? decks.first)?.title ?? "General"
                 reviewCards = created
                 activeSheet = .scanReview
+            } else if card.state == .failed {
+                scanError = IdentifiableError(
+                    message: card.explanation ?? "Page couldn't be read — your scan credit was refunded."
+                )
             }
         }
         // Pause camera when the scanner sheet takes exclusive camera access.
@@ -560,6 +564,10 @@ struct ScanHomeView: View {
                 reviewDeckTitle = deckTitle
                 reviewCards = allExtracted
                 activeSheet = .scanReview
+            } else if let failed = seedCards.first(where: { $0.state == .failed }) {
+                scanError = IdentifiableError(
+                    message: failed.explanation ?? "Page couldn't be read — your scan credit was refunded."
+                )
             }
         }
     }

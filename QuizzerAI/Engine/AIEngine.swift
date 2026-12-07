@@ -181,9 +181,8 @@ final class AIEngine {
         store: StoreManager?
     ) async -> [Flashcard] {
         // Scan quota is enforced and debited at insertion time (ScanHomeView /
-        // DocumentScannerView). Re-checking it here would wrongly fail the card the
-        // user just paid their LAST free scan for, so no gate lives in this method.
-        _ = store
+        // DocumentScannerView). We keep `store` here ONLY to refund the scan credit
+        // if OCR fails or detects an unreadable/blank page (< 50 chars).
 
         // Read rawPhotoData on the main actor (SwiftData model property access).
         guard let imageData = card.rawPhotoData else {
@@ -259,6 +258,8 @@ final class AIEngine {
         } catch {
             AppLog.ai.warning("OCR failed for card \(card.id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
             card.state = .failed
+            card.explanation = "Couldn't read text from this page. Your scan credit was refunded — try again in better lighting."
+            store?.refundScanSlot()
             do { try modelContext.save() } catch { AppLog.ai.warning("OCR failure save failed: \(error.localizedDescription, privacy: .public)") }
             return []
         }
@@ -266,21 +267,20 @@ final class AIEngine {
         guard !extractedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             AppLog.ai.warning("OCR returned empty text for card \(card.id.uuidString, privacy: .public)")
             card.state = .failed
+            card.explanation = "Not enough readable text on this page. Your scan credit was refunded — try a clearer photo."
+            store?.refundScanSlot()
             do { try modelContext.save() } catch { AppLog.ai.warning("Empty text save failed: \(error.localizedDescription, privacy: .public)") }
             return []
         }
 
         // Minimum-content guard: page numbers, headers, and nearly-blank pages produce
         // OCR output that is non-empty but too sparse for meaningful flashcard extraction.
-        // The LLM wastes a full inference pass and generates a low-quality card that the
-        // user cannot study. 50 characters is a conservative floor — a single short
-        // definition ("Mitosis: cell division producing two identical daughter cells") is
-        // already ~60 chars; single words and page numbers are well below this threshold.
         let trimmedText = extractedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedText.count >= 50 else {
             AppLog.ai.warning("OCR text too short (\(trimmedText.count) chars) for card \(card.id.uuidString, privacy: .public) — page likely blank, header-only, or image-only")
             card.state = .failed
-            card.explanation = "Not enough readable text on this page to create a flashcard. Try scanning a page with more content."
+            card.explanation = "Not enough readable text on this page. Your scan credit was refunded — try a clearer photo."
+            store?.refundScanSlot()
             do { try modelContext.save() } catch { AppLog.ai.warning("Short text save failed: \(error.localizedDescription, privacy: .public)") }
             return []
         }
